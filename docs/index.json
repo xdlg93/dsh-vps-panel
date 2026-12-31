@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH VPS panel",
+    "zh": "DSH VPS 面板"
+  },
+  "description": {
+    "en": "Manage VPN users, quotas, links and events on multiple VPS hosts through vpn-agent.",
+    "zh": "通过 vpn-agent 管理多台 VPS 上的 VPN 用户、配额、连接链接和事件。"
+  },
+  "metadata": {
+    "keywords": [
+      "dsh",
+      "dsh-plugin",
+      "vps",
+      "vpn",
+      "xray",
+      "vless",
+      "hysteria2",
+      "quota"
+    ]
+  },
+  "plugins": [
+    {
+      "name": "dsh-vps-panel",
+      "title": {
+        "en": "VPS panel",
+        "zh": "VPS 面板"
+      },
+      "description": {
+        "en": "Manages multiple VPS hosts from DSH: host switcher and overview, SSH key setup, vnstat outbound traffic quota, per-user quota progress, VLESS, Hysteria2 and AnyTLS links, events, and quota notifications through DSH-IM.",
+        "zh": "在 DSH 中管理多台 VPS 主机：主机切换与总览、SSH 密钥配置、vnstat 出站流量配额、用户配额进度、VLESS/Hysteria2/AnyTLS 链接、事件记录，以及通过 DSH-IM 推送配额通知。"
+      },
+      "icon": "icons/dsh-vps-panel.svg",
+      "author": "xdlg93",
+      "homepage": "https://github.com/xdlg93/dsh-vps-panel#readme",
+      "repository": {
+        "url": "https://github.com/xdlg93/dsh-vps-panel"
+      },
+      "metadata": {
+        "keywords": [
+          "deepseek-harness",
+          "dsh",
+          "dsh-plugin",
+          "vps",
+          "vpn",
+          "xray",
+          "vless",
+          "hysteria2",
+          "anytls",
+          "quota",
+          "ssh",
+          "multi-host"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1798706788,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xdlg93/dsh-vps-panel",
+            "commit": "dedad186002f3e5cd781f6b1c10c4385ec23e02b"
+          },
+          "engines": {
+            "dsh": ">=0.2.3-alpha.2 <0.5.0"
+          },
+          "tgz": "https://xdlg93.github.io/dsh-vps-panel/pkg/dsh-vps-panel-0.1.0.tgz",
+          "tgzSha256": "764a1022dbb744cea4ff9e7671821040cd574ee26139310536cdc52aff0e5932"
+        }
+      ]
+    }
+  ]
+}
