@@ -14,6 +14,21 @@ window.__ModuleLoader__.load({
     const USERNAME_RE = /^[a-z][a-z0-9_-]{1,31}$/
     const GENERAL_MAX_QUOTA_GB = 1024
 
+    // In-memory cache survives DSH panel unmount/remount, so re-entering the
+    // plugin renders the last data immediately while a background refresh runs.
+    const panelCache = {
+      hosts: [],
+      hostsLoaded: false,
+      host: '',
+      summaries: {},
+      events: {},
+      settings: {},
+      targets: null,
+      credentialsAvailable: false,
+      hostDefaults: null,
+      hostUsages: {},
+    }
+
     const C = {
       text: 'var(--dsw-alias-label-primary, var(--dsw-alias-text-primary, inherit))',
       secondary: 'var(--dsw-alias-label-secondary, rgba(128,128,128,.6))',
@@ -140,7 +155,7 @@ window.__ModuleLoader__.load({
       usageMeta: '周期 {period}（UTC） · vnstat 全部出站',
       enforceHard: '硬限制',
       enforceWarn: '仅告警',
-      usersOnline: '共 {total} 个用户，在线 {online}',
+      usersOnline: '{total} 个用户 · 在线 {online} 人 · 在线数 {sessions}',
 
       usersTitle: '用户与配额',
       hy2RestartNote: '新增、删除、修改配额、启用/停用或重置用户会重启 Hysteria2（约 1 秒），期间所有 HY2 用户会短暂断流；VLESS 不受影响。',
@@ -149,7 +164,42 @@ window.__ModuleLoader__.load({
       colProtocols: '协议',
       colUsage: '本月用量',
       colQuota: '配额',
-      colOnline: '在线',
+      colOnline: '在线数',
+      onlineOffline: '离线',
+      onlineCell: '{count} 在线（VLESS : {vless}  ·  HY : {hy2}）',
+      onlineCellNoBreakdown: '{count} 在线',
+      onlineUsersLabel: '在线用户',
+      onlineCountLabel: '在线数',
+      offlineUsersLabel: '离线',
+      onlineMetricNote: '在线数 = VLESS 在线 IP 数 + Hysteria2 客户端实例数',
+      onlyOnline: '仅看在线',
+      onlineFilterEmpty: '当前没有在线用户。',
+      onlineDetailHint: '点击查看在线明细',
+      onlineBreakdown: 'VLESS : {vless}  ·  HY : {hy2}',
+      overviewUserCardsTitle: '用户在线与用量',
+      overviewUserCardsHint: '在线优先 · 点击在线数查看明细',
+      cardOnline: '在线 {count}',
+      cardMonthUsage: '本月用量',
+      onlineDetailTitle: '在线明细：{name}',
+      onlineDetailSummary: '在线 {count}（VLESS : {vless}  ·  HY : {hy2}）',
+      onlineDetailSummaryNoBreakdown: '在线 {count}',
+      onlineDetailMissing: '在线明细不可用：vpn-agent 未返回分项在线数据。',
+      onlineVlessTitle: 'VLESS 在线 IP（{count}）',
+      onlineHy2Title: 'Hysteria2 在线实例（{count}）',
+      detailAvailable: '明细可用',
+      detailUnavailable: '明细不可用',
+      detailComplete: '明细完整',
+      detailIncomplete: '明细不完整',
+      onlineVlessUnavailable: 'VLESS 在线计数为 {count}，但 IP 明细不可用（可能使用降级统计），无法显示具体 IP。',
+      onlineHy2Unavailable: 'Hysteria2 在线计数为 {count}，但连接明细不可用，无法显示 IP:端口。',
+      onlineHy2Incomplete: '在线计数为 {count}，但当前仅重建出 {listed} 个 Hysteria2 实例，缺失 {missing} 个，可能日志缺失或已轮转。',
+      onlineHy2IncompleteGeneric: '在线计数为 {count}，当前明细列出 {listed} 个 Hysteria2 实例；明细可能不完整（日志缺失或已轮转）。',
+      onlineDetailIp: 'IP',
+      onlineDetailLastSeen: '最后活跃',
+      onlineDetailAddr: '地址',
+      onlineDetailConnectedAt: '连接时间',
+      onlineDetailNoList: '暂无可用明细条目。',
+      onlineDetailNote: '说明：VLESS 按唯一公网 IP 计数（同一 NAT 下多设备合并）；Hysteria2 按客户端实例计数（同一设备的多个代理连接算 1）；AnyTLS 不参与在线统计。',
       colStatus: '状态',
       colActions: '操作',
       roleOwner: '所有者',
@@ -431,7 +481,7 @@ window.__ModuleLoader__.load({
       usageMeta: 'Period {period} (UTC) · vnstat all outbound',
       enforceHard: 'Hard limit',
       enforceWarn: 'Alert only',
-      usersOnline: '{total} users, {online} online',
+      usersOnline: '{total} users · {online} online · online count {sessions}',
 
       usersTitle: 'Users and quotas',
       hy2RestartNote: 'Adding, removing, changing quota, enabling/disabling, or resetting a user restarts Hysteria2 (about 1 second); all HY2 users briefly disconnect. VLESS is unaffected.',
@@ -440,7 +490,42 @@ window.__ModuleLoader__.load({
       colProtocols: 'Protocols',
       colUsage: 'Usage',
       colQuota: 'Quota',
-      colOnline: 'Online',
+      colOnline: 'Online count',
+      onlineOffline: 'Offline',
+      onlineCell: '{count} online (VLESS : {vless}  ·  HY : {hy2})',
+      onlineCellNoBreakdown: '{count} online',
+      onlineUsersLabel: 'Online users',
+      onlineCountLabel: 'Online count',
+      offlineUsersLabel: 'Offline',
+      onlineMetricNote: 'Online count = unique VLESS online IPs + Hysteria2 client instances',
+      onlyOnline: 'Online only',
+      onlineFilterEmpty: 'No users are online.',
+      onlineDetailHint: 'Click to view online details',
+      onlineBreakdown: 'VLESS : {vless}  ·  HY : {hy2}',
+      overviewUserCardsTitle: 'Users online and usage',
+      overviewUserCardsHint: 'Online first · click the online count for details',
+      cardOnline: 'Online {count}',
+      cardMonthUsage: 'Monthly usage',
+      onlineDetailTitle: 'Online details: {name}',
+      onlineDetailSummary: 'Online {count} (VLESS : {vless}  ·  HY : {hy2})',
+      onlineDetailSummaryNoBreakdown: 'Online {count}',
+      onlineDetailMissing: 'Online details are unavailable: vpn-agent did not return detailed online data.',
+      onlineVlessTitle: 'VLESS online IPs ({count})',
+      onlineHy2Title: 'Hysteria2 online instances ({count})',
+      detailAvailable: 'Details available',
+      detailUnavailable: 'Details unavailable',
+      detailComplete: 'Details complete',
+      detailIncomplete: 'Details incomplete',
+      onlineVlessUnavailable: 'VLESS reports {count} online, but the IP detail API is unavailable (possibly fallback counting); specific IPs cannot be shown.',
+      onlineHy2Unavailable: 'Hysteria2 reports {count} online, but connection details are unavailable; IP:port entries cannot be shown.',
+      onlineHy2Incomplete: 'Online count is {count}, but only {listed} Hysteria2 instances were reconstructed ({missing} missing); logs may be missing or rotated.',
+      onlineHy2IncompleteGeneric: 'Online count is {count}, but only {listed} Hysteria2 instances are listed; details may be incomplete (logs missing or rotated).',
+      onlineDetailIp: 'IP',
+      onlineDetailLastSeen: 'Last seen',
+      onlineDetailAddr: 'Address',
+      onlineDetailConnectedAt: 'Connected at',
+      onlineDetailNoList: 'No detail entries available.',
+      onlineDetailNote: 'Note: VLESS counts unique public IPs (multiple devices behind the same NAT count once); Hysteria2 counts client instances (multiple proxy connections from one device count once); AnyTLS is not included in online counts.',
       colStatus: 'Status',
       colActions: 'Actions',
       roleOwner: 'Owner',
@@ -715,6 +800,59 @@ window.__ModuleLoader__.load({
         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
         gap: '6px 14px', alignItems: 'center', minWidth: 0,
       },
+      onlineUserGrid: {
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+        gap: '10px', minWidth: 0,
+      },
+      onlineUserCard: {
+        display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0,
+        padding: '10px 12px', border: `1px solid ${C.border}`, borderRadius: '8px',
+        background: 'rgba(128,128,128,.03)', boxSizing: 'border-box',
+      },
+      onlineUserCardOnline: { borderColor: 'rgba(34,197,94,.4)' },
+      onlineUserCardHeader: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0 },
+      onlineUserButton: {
+        display: 'inline-flex', alignItems: 'center', gap: '6px', alignSelf: 'flex-start',
+        padding: 0, border: 'none', background: 'transparent', color: 'inherit',
+        cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
+      },
+      onlineUserOffline: { display: 'inline-flex', alignItems: 'center', gap: '6px', alignSelf: 'flex-start' },
+      onlineUserBreakdown: { fontSize: '11px', color: C.secondary, lineHeight: 1.4 },
+      onlineUserUsage: { display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px', minWidth: 0 },
+      onlineUserUsageLabel: { fontSize: '11px', color: C.secondary },
+      onlineUserUsageValue: { fontSize: '15px', fontWeight: 600, lineHeight: 1.2 },
+      onlineUserUsageDetail: { fontSize: '11px', color: C.secondary },
+      usersOnlineSummary: {
+        display: 'flex', flexDirection: 'column', gap: '6px', padding: '10px 12px',
+        border: `1px solid ${C.border}`, borderRadius: '8px', background: 'rgba(128,128,128,.04)',
+        minWidth: 0, boxSizing: 'border-box',
+      },
+      usersOnlineSummaryTop: {
+        display: 'flex', alignItems: 'center', gap: '8px 18px', flexWrap: 'wrap', minWidth: 0,
+      },
+      onlineStat: { display: 'inline-flex', alignItems: 'baseline', gap: '6px', whiteSpace: 'nowrap' },
+      onlineStatLabel: { fontSize: '11px', color: C.secondary },
+      onlineStatValue: { fontSize: '14px', fontWeight: 700, lineHeight: 1.1 },
+      onlineLink: {
+        display: 'inline-flex', alignItems: 'center', gap: '5px', padding: 0, border: 'none',
+        background: 'transparent', fontFamily: 'inherit', fontSize: '12px', color: C.success,
+        cursor: 'pointer', textAlign: 'left', whiteSpace: 'nowrap',
+        textDecorationLine: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px',
+      },
+      onlineDetailSection: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 },
+      onlineDetailHeader: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 },
+      onlineDetailTable: {
+        display: 'flex', flexDirection: 'column', border: `1px solid ${C.border}`,
+        borderRadius: '8px', overflow: 'hidden', minWidth: 0,
+      },
+      onlineDetailRow: {
+        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '8px',
+        alignItems: 'center', padding: '7px 9px', fontSize: '11px',
+        borderBottom: '1px solid rgba(128,128,128,.12)', minWidth: 0,
+      },
+      onlineDetailHeadRow: { color: C.secondary, fontWeight: 500, background: 'rgba(128,128,128,.04)' },
+      onlineDetailTime: { color: C.secondary, whiteSpace: 'nowrap', fontSize: '11px' },
+      mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '11px', wordBreak: 'break-all' },
       checkLabel: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer', minWidth: 0 },
       checkRow: { display: 'flex', gap: '8px 16px', flexWrap: 'wrap', alignItems: 'center' },
       badge: (color) => ({
@@ -938,6 +1076,38 @@ window.__ModuleLoader__.load({
       } finally {
         if (ta && ta.parentNode) ta.parentNode.removeChild(ta)
       }
+    }
+
+    function numericOrNull(value) {
+      if (value === null || value === undefined || value === '') return null
+      const n = Number(value)
+      return Number.isFinite(n) ? n : null
+    }
+
+    function onlineCount(user) {
+      const n = numericOrNull(user && user.online)
+      return n !== null && n > 0 ? n : 0
+    }
+
+    function onlineParts(user) {
+      const vless = numericOrNull(user && user.online_vless)
+      const hy2 = numericOrNull(user && user.online_hysteria2)
+      return { vless, hy2, hasBreakdown: vless !== null && hy2 !== null }
+    }
+
+    function onlineCellLabel(user, t) {
+      const count = onlineCount(user)
+      if (count <= 0) return ''
+      const parts = onlineParts(user)
+      return parts.hasBreakdown
+        ? t('onlineCell', { count, vless: parts.vless, hy2: parts.hy2 })
+        : t('onlineCellNoBreakdown', { count })
+    }
+
+    function fmtOnlineTime(iso, unix) {
+      if (typeof iso === 'string' && iso) return fmtLocalTime(iso)
+      const n = Number(unix)
+      return Number.isFinite(n) && n > 0 ? fmtLocalTime(n * 1000) : '—'
     }
 
     function roleLabel(role, t) {
@@ -1333,6 +1503,135 @@ window.__ModuleLoader__.load({
             linkRow('anytls', t('linkAnytls'), anytls),
           ),
         copyErr ? h('div', { style: S.errorNotice }, copyErr) : null,
+        h('div', { style: S.modalActions },
+          h('button', {
+            type: 'button',
+            style: btnStyle('primary', false),
+            onClick: onClose,
+          }, t('close')),
+        ),
+      )
+    }
+
+    function OnlineDetailModal({ t, user, onClose }) {
+      if (!user) return null
+      const total = onlineCount(user)
+      const parts = onlineParts(user)
+      const all = Array.isArray(user.online_ips) ? user.online_ips : []
+      const vlessEntries = all.filter((entry) => entry && entry.protocol === 'vless')
+      const hy2Entries = all.filter((entry) => entry && entry.protocol === 'hysteria2')
+      const rawDetail = user.online_detail && typeof user.online_detail === 'object' ? user.online_detail : null
+      const vd = rawDetail && rawDetail.vless && typeof rawDetail.vless === 'object' ? rawDetail.vless : null
+      const hd = rawDetail && rawDetail.hysteria2 && typeof rawDetail.hysteria2 === 'object' ? rawDetail.hysteria2 : null
+      const vlessCount = parts.vless !== null ? parts.vless : (numericOrNull(vd && vd.online) ?? vlessEntries.length)
+      const hy2Count = parts.hy2 !== null ? parts.hy2 : (numericOrNull(hd && hd.online) ?? hy2Entries.length)
+      const vlessAvailable = Boolean(vd && vd.available === true)
+      const hy2Available = Boolean(hd && hd.available === true)
+      const hy2Complete = Boolean(hd && hd.complete === true)
+      const hasDetailData = Boolean(rawDetail && (
+        (vd && (vd.online !== null && vd.online !== undefined
+          || vd.available === true || (Array.isArray(vd.ips) && vd.ips.length > 0)))
+        || (hd && (hd.online !== null && hd.online !== undefined
+          || hd.available === true || hd.complete === true
+          || (Array.isArray(hd.instances) && hd.instances.length > 0)))
+      ))
+      const sections = []
+
+      if (vlessCount > 0 || vlessEntries.length > 0) {
+        sections.push(h('div', { key: 'vless', style: S.onlineDetailSection },
+          h('div', { style: S.onlineDetailHeader },
+            h('span', { style: { fontSize: '12px', fontWeight: 600 } },
+              t('onlineVlessTitle', { count: vlessCount })),
+            h('span', { style: S.badge(vlessAvailable ? C.success : C.warn) },
+              vlessAvailable ? t('detailAvailable') : t('detailUnavailable')),
+          ),
+          !vlessAvailable
+            ? h('div', { style: S.warnNotice }, t('onlineVlessUnavailable', { count: vlessCount }))
+            : null,
+          vlessAvailable && vlessEntries.length > 0
+            ? h('div', { style: S.onlineDetailTable },
+              h('div', { style: { ...S.onlineDetailRow, ...S.onlineDetailHeadRow } },
+                h('span', null, t('onlineDetailIp')),
+                h('span', null, t('onlineDetailLastSeen')),
+              ),
+              vlessEntries.map((entry, i) => h('div', {
+                key: `v-${i}`,
+                style: i === vlessEntries.length - 1
+                  ? { ...S.onlineDetailRow, borderBottom: 'none' }
+                  : S.onlineDetailRow,
+              },
+                h('span', { style: S.mono }, entry.ip || '—'),
+                h('span', { style: S.onlineDetailTime },
+                  fmtOnlineTime(entry.last_seen_at, entry.last_seen)),
+              )),
+            )
+            : (vlessAvailable ? h('div', { style: { ...S.small, marginTop: 0 } }, t('onlineDetailNoList')) : null),
+        ))
+      }
+
+      if (hy2Count > 0 || hy2Entries.length > 0) {
+        const listed = hy2Entries.length
+        const missing = Math.max(0, hy2Count - listed)
+        const hy2Badge = !hy2Available
+          ? h('span', { style: S.badge(C.warn) }, t('detailUnavailable'))
+          : (!hy2Complete
+            ? h('span', { style: S.badge(C.warn) }, t('detailIncomplete'))
+            : h('span', { style: S.badge(C.success) }, t('detailComplete')))
+        const hy2Warning = !hy2Available
+          ? t('onlineHy2Unavailable', { count: hy2Count })
+          : (!hy2Complete
+            ? (missing > 0
+              ? t('onlineHy2Incomplete', { count: hy2Count, listed, missing })
+              : t('onlineHy2IncompleteGeneric', { count: hy2Count, listed }))
+            : '')
+        sections.push(h('div', { key: 'hysteria2', style: S.onlineDetailSection },
+          h('div', { style: S.onlineDetailHeader },
+            h('span', { style: { fontSize: '12px', fontWeight: 600 } },
+              t('onlineHy2Title', { count: hy2Count })),
+            hy2Badge,
+          ),
+          hy2Warning ? h('div', { style: S.warnNotice }, hy2Warning) : null,
+          hy2Available && hy2Entries.length > 0
+            ? h('div', { style: S.onlineDetailTable },
+              h('div', { style: { ...S.onlineDetailRow, ...S.onlineDetailHeadRow } },
+                h('span', null, t('onlineDetailAddr')),
+                h('span', null, t('onlineDetailConnectedAt')),
+              ),
+              hy2Entries.map((entry, i) => h('div', {
+                key: `h-${i}`,
+                style: i === hy2Entries.length - 1
+                  ? { ...S.onlineDetailRow, borderBottom: 'none' }
+                  : S.onlineDetailRow,
+              },
+                h('span', { style: S.mono }, entry.addr || entry.ip || '—'),
+                h('span', { style: S.onlineDetailTime },
+                  fmtOnlineTime(entry.connected_at, entry.connected_at_ts)),
+              )),
+            )
+            : (hy2Available ? h('div', { style: { ...S.small, marginTop: 0 } }, t('onlineDetailNoList')) : null),
+        ))
+      }
+
+      const summaryText = parts.hasBreakdown
+        ? t('onlineDetailSummary', { count: total, vless: parts.vless, hy2: parts.hy2 })
+        : t('onlineDetailSummaryNoBreakdown', { count: total })
+
+      return h(Modal, {
+        t,
+        title: t('onlineDetailTitle', { name: user.name || '—' }),
+        onClose,
+      },
+        h('div', { style: S.modalBody },
+          h('div', { style: { fontSize: '12px', fontWeight: 600 } }, summaryText),
+          !hasDetailData
+            ? h('div', { style: S.warnNotice }, t('onlineDetailMissing'))
+            : null,
+          ...sections,
+          hasDetailData && sections.length === 0
+            ? h('div', { style: { ...S.small, marginTop: 0 } }, t('onlineDetailNoList'))
+            : null,
+          h('div', { style: { ...S.small, marginTop: 0, lineHeight: 1.5 } }, t('onlineDetailNote')),
+        ),
         h('div', { style: S.modalActions },
           h('button', {
             type: 'button',
@@ -1925,7 +2224,58 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SummaryCards({ t, data, quotaGb }) {
+    function OverviewUserCard({ t, user, onRequestOnline }) {
+      const online = onlineCount(user)
+      const parts = onlineParts(user)
+      const usedBytes = Number(user.used_bytes) || 0
+      const upBytes = Number(user.uplink_bytes) || 0
+      const downBytes = Number(user.downlink_bytes) || 0
+      return h('div', {
+        style: { ...S.onlineUserCard, ...(online > 0 ? S.onlineUserCardOnline : null) },
+      },
+        h('div', { style: S.onlineUserCardHeader },
+          h('span', {
+            style: { fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          }, user.name || '—'),
+          h('span', { style: S.badge() }, roleLabel(user.role || 'user', t)),
+        ),
+        online > 0
+          ? h('button', {
+            type: 'button',
+            style: S.onlineUserButton,
+            title: t('onlineDetailHint'),
+            onClick: () => onRequestOnline && onRequestOnline(user),
+          },
+            h(Dot, { color: C.success }),
+            h('span', {
+              style: {
+                fontSize: '15px', fontWeight: 600, lineHeight: 1.1, color: C.success,
+                textDecorationLine: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px',
+              },
+            }, t('cardOnline', { count: online })),
+          )
+          : h('div', { style: S.onlineUserOffline },
+            h(Dot, { color: C.idle }),
+            h('span', {
+              style: { fontSize: '15px', fontWeight: 600, lineHeight: 1.1, color: C.secondary },
+            }, t('onlineOffline')),
+          ),
+        parts.hasBreakdown
+          ? h('div', { style: S.onlineUserBreakdown },
+            t('onlineBreakdown', { vless: parts.vless, hy2: parts.hy2 }))
+          : null,
+        h('div', { style: S.onlineUserUsage },
+          h('span', { style: S.onlineUserUsageLabel }, t('cardMonthUsage')),
+          h('span', { style: S.onlineUserUsageValue }, formatBytes(usedBytes)),
+          h('span', { style: S.onlineUserUsageDetail }, t('usageDetail', {
+            up: formatBytes(upBytes),
+            down: formatBytes(downBytes),
+          })),
+        ),
+      )
+    }
+
+    function SummaryCards({ t, data, quotaGb, onRequestOnline }) {
       const services = data.services || {}
       const svcDefs = [
         { key: 'xray', label: t('svcXray') },
@@ -1933,7 +2283,16 @@ window.__ModuleLoader__.load({
         { key: 'anytls-server', label: t('svcAnytls') },
       ]
       const users = Array.isArray(data.users) ? data.users : []
-      const online = users.filter((u) => Number(u.online) > 0).length
+      const online = users.filter((u) => onlineCount(u) > 0).length
+      const totalOnline = users.reduce((sum, u) => sum + onlineCount(u), 0)
+      const rolePriority = (u) => (u && u.role === 'owner' ? 0 : u && u.role === 'general' ? 1 : 2)
+      const orderedUsers = users.slice().sort((a, b) => {
+        const pa = rolePriority(a)
+        const pb = rolePriority(b)
+        if (pa !== pb) return pa - pb
+        if (pa < 2) return 0
+        return (onlineCount(b) > 0 ? 1 : 0) - (onlineCount(a) > 0 ? 1 : 0)
+      })
       const activeServices = svcDefs.filter((svc) => services[svc.key] === 'active').length
 
       const outbound = typeof data.outbound_month_bytes === 'number' && Number.isFinite(data.outbound_month_bytes)
@@ -1942,65 +2301,84 @@ window.__ModuleLoader__.load({
       const budgetBytes = quota > 0 ? Math.round(quota * 1e9) : 0
       const gPct = outbound !== null && budgetBytes > 0
         ? Math.round((outbound * 1000) / budgetBytes) / 10 : null
-      let statusText = t('globalOk')
-      let statusColor = C.success
       let barTone = C.accent
-      if (gPct !== null && gPct >= 100) { statusText = t('globalOver'); statusColor = C.error; barTone = C.error }
-      else if (gPct !== null && gPct >= 80) { statusText = t('globalWarn'); statusColor = C.warn; barTone = C.warn }
+      if (gPct !== null && gPct >= 100) barTone = C.error
+      else if (gPct !== null && gPct >= 80) barTone = C.warn
 
-      return h('div', { style: S.row },
-        h(Card, {
-          label: t('cardServices'),
-          headerRight: h('span', {
-            style: { marginLeft: 'auto', fontSize: '11px', color: C.secondary, whiteSpace: 'nowrap' },
-          }, `${activeServices}/${svcDefs.length}`),
-        },
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
-            svcDefs.map((svc) => {
-              const raw = services[svc.key]
-              let dot = C.idle
-              let txt = t('svcUnknown')
-              let color = C.secondary
-              if (raw === 'active') { dot = C.success; txt = t('svcActive'); color = C.success }
-              else if (raw === 'inactive' || raw === 'failed') { dot = C.error; txt = t('svcInactive'); color = C.error }
-              return h('div', { key: svc.key, style: S.serviceRow },
-                h(Dot, { color: dot }),
-                h('span', { style: { fontWeight: 500, whiteSpace: 'nowrap' } }, svc.label),
-                h('span', { style: { marginLeft: 'auto', fontSize: '11px', color, whiteSpace: 'nowrap' } }, txt),
-              )
-            }),
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 } },
+        h('div', { style: S.row },
+          h(Card, {
+            label: t('cardServices'),
+            headerRight: h('span', {
+              style: { marginLeft: 'auto', fontSize: '11px', color: C.secondary, whiteSpace: 'nowrap' },
+            }, `${activeServices}/${svcDefs.length}`),
+          },
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
+              svcDefs.map((svc) => {
+                const raw = services[svc.key]
+                let dot = C.idle
+                let txt = t('svcUnknown')
+                let color = C.secondary
+                if (raw === 'active') { dot = C.success; txt = t('svcActive'); color = C.success }
+                else if (raw === 'inactive' || raw === 'failed') { dot = C.error; txt = t('svcInactive'); color = C.error }
+                return h('div', { key: svc.key, style: S.serviceRow },
+                  h(Dot, { color: dot }),
+                  h('span', { style: { fontWeight: 500, whiteSpace: 'nowrap' } }, svc.label),
+                  h('span', { style: { marginLeft: 'auto', fontSize: '11px', color, whiteSpace: 'nowrap' } }, txt),
+                )
+              }),
+            ),
           ),
+          h(Card, {
+            label: t('cardUsage'),
+            value: gPct === null ? '—' : formatPercent(gPct),
+            pct: gPct,
+            tone: barTone,
+            detail: outbound === null
+              ? t('vnstatUnavailable')
+              : (quota > 0
+                ? t('usedOfBudget', { used: formatBytes(outbound), budget: formatQuotaGb(quota) })
+                : formatBytes(outbound)),
+            lines: [
+              t('usageMeta', { period: data.period || '—' }),
+            ],
+          }),
+          h(Card, {
+            label: t('cardUsers'),
+            value: String(users.length),
+            detail: t('usersOnline', { total: users.length, online, sessions: totalOnline }),
+          }),
         ),
-        h(Card, {
-          label: t('cardUsage'),
-          headerRight: gPct === null
-            ? null
-            : h('span', { style: { ...S.badge(statusColor), marginLeft: 'auto' } }, statusText),
-          value: gPct === null ? '—' : formatPercent(gPct),
-          pct: gPct,
-          tone: barTone,
-          detail: outbound === null
-            ? t('vnstatUnavailable')
-            : (quota > 0
-              ? t('usedOfBudget', { used: formatBytes(outbound), budget: formatQuotaGb(quota) })
-              : formatBytes(outbound)),
-          lines: [
-            t('usageMeta', { period: data.period || '—' }),
-          ],
-        }),
-        h(Card, {
-          label: t('cardUsers'),
-          value: String(users.length),
-          detail: t('usersOnline', { total: users.length, online }),
-        }),
+        users.length > 0
+          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 } },
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
+              h('span', { style: S.subTitle }, t('overviewUserCardsTitle')),
+              h('span', { style: { ...S.small, marginTop: 0 } }, t('overviewUserCardsHint')),
+            ),
+            h('div', { style: S.onlineUserGrid },
+              orderedUsers.map((user) => h(OverviewUserCard, {
+                key: user.name || 'user',
+                t,
+                user,
+                onRequestOnline,
+              })),
+            ),
+          )
+          : null,
       )
     }
 
     function UsersPanel({
       t, summary, onRequestAdd, addDisabled, onRequestLinks, onRequestEdit,
-      onRequestToggle, onRequestReset, onRequestDelete, linkBusyName, busy,
+      onRequestToggle, onRequestReset, onRequestDelete, onRequestOnline,
+      linkBusyName, busy,
     }) {
       const users = Array.isArray(summary.users) ? summary.users : []
+      const [onlyOnline, setOnlyOnline] = React.useState(false)
+      const onlineUserCount = users.filter((u) => onlineCount(u) > 0).length
+      const totalOnline = users.reduce((sum, u) => sum + onlineCount(u), 0)
+      const offlineUserCount = users.length - onlineUserCount
+      const visibleUsers = onlyOnline ? users.filter((u) => onlineCount(u) > 0) : users
       const actionStyle = (kind, disabled) => ({ ...btnStyle(kind, disabled), ...S.actionBtn })
 
       const th = (label, key) => h('th', { key, style: S.th }, label)
@@ -2011,6 +2389,36 @@ window.__ModuleLoader__.load({
         disabled: addDisabled,
         onClick: onRequestAdd,
       }, t('addUser'))
+
+      const onlineSummary = h('div', { style: S.usersOnlineSummary },
+        h('div', { style: S.usersOnlineSummaryTop },
+          h('div', { style: S.onlineStat },
+            h('span', { style: S.onlineStatLabel }, t('onlineUsersLabel')),
+            h('span', {
+              style: { ...S.onlineStatValue, color: onlineUserCount > 0 ? C.success : C.text },
+            }, `${onlineUserCount}/${users.length}`),
+          ),
+          h('div', { style: S.onlineStat },
+            h('span', { style: S.onlineStatLabel }, t('onlineCountLabel')),
+            h('span', {
+              style: { ...S.onlineStatValue, color: totalOnline > 0 ? C.success : C.text },
+            }, String(totalOnline)),
+          ),
+          h('div', { style: S.onlineStat },
+            h('span', { style: S.onlineStatLabel }, t('offlineUsersLabel')),
+            h('span', { style: { ...S.onlineStatValue, color: C.secondary } }, String(offlineUserCount)),
+          ),
+          h('label', { style: { ...S.checkLabel, marginLeft: 'auto' } },
+            h('input', {
+              type: 'checkbox',
+              checked: onlyOnline,
+              onChange: (e) => setOnlyOnline(e.target.checked),
+            }),
+            h('span', null, t('onlyOnline')),
+          ),
+        ),
+        h('div', { style: { ...S.small, marginTop: 0 } }, t('onlineMetricNote')),
+      )
 
       return h(CollapsiblePanel, {
         id: 'users',
@@ -2024,138 +2432,156 @@ window.__ModuleLoader__.load({
       },
         users.length === 0
           ? h('div', { style: S.empty }, t('usersEmpty'))
-          : h('div', { style: { ...S.tableWrap, ...S.usersScroll } },
-            h('table', { style: { ...S.table, minWidth: '1120px' } },
-              h('thead', null, h('tr', null,
-                th(t('colUser'), 'user'),
-                th(t('colProtocols'), 'protocols'),
-                th(t('colUsage'), 'usage'),
-                th(t('colQuota'), 'quota'),
-                th(t('colOnline'), 'online'),
-                th(t('colStatus'), 'status'),
-                th(t('colActions'), 'actions'),
-              )),
-              h('tbody', null, users.map((user) => {
-                const role = user.role || 'user'
-                const proto = user.protocols || {}
-                const quotaBytes = Number(user.quota_bytes) || 0
-                const usedBytes = Number(user.used_bytes) || 0
-                const unlimited = role === 'owner' || !(quotaBytes > 0)
-                let pct = typeof user.percent === 'number' && Number.isFinite(user.percent)
-                  ? user.percent : null
-                if (pct === null && quotaBytes > 0) {
-                  pct = Math.round((usedBytes * 10000) / quotaBytes) / 100
-                }
-                const tone = pct !== null && pct >= 100
-                  ? C.error : pct !== null && pct >= 80 ? C.warn : C.accent
-                let statusText = t('statusActive')
-                let statusColor = C.success
-                if (user.enabled === false) {
-                  statusText = t('statusDisabled')
-                  statusColor = C.idle
-                } else if (user.blocked_reason === 'quota') {
-                  statusText = t('statusQuotaBlocked')
-                  statusColor = C.error
-                } else if (user.blocked_reason === 'global') {
-                  statusText = t('statusGlobalBlocked')
-                  statusColor = C.warn
-                }
-                const linkBusy = linkBusyName === user.name
-                const online = Number.isFinite(Number(user.online)) ? Number(user.online) : 0
-                const rowBusy = busy || Boolean(linkBusyName)
-                const actions = []
-                actions.push(h('button', {
-                  key: 'links',
-                  type: 'button',
-                  style: actionStyle('sm', rowBusy),
-                  disabled: rowBusy,
-                  onClick: () => onRequestLinks(user),
-                }, linkBusy ? t('actLinksLoading') : t('actLinks')))
-                if (role !== 'owner') {
-                  actions.push(h('button', {
-                    key: 'edit',
-                    type: 'button',
-                    style: actionStyle('sm', rowBusy),
-                    disabled: rowBusy,
-                    onClick: () => onRequestEdit(user),
-                  }, t('actEdit')))
-                }
-                if (role !== 'owner') {
-                  actions.push(h('button', {
-                    key: 'toggle',
-                    type: 'button',
-                    style: actionStyle('sm', rowBusy),
-                    disabled: rowBusy,
-                    onClick: () => onRequestToggle(user),
-                  }, user.enabled === false ? t('actEnable') : t('actDisable')))
-                }
-                actions.push(h('button', {
-                  key: 'reset',
-                  type: 'button',
-                  style: actionStyle('sm', rowBusy),
-                  disabled: rowBusy,
-                  onClick: () => onRequestReset(user),
-                }, t('actReset')))
-                if (role !== 'owner' && role !== 'general') {
-                  actions.push(h('button', {
-                    key: 'delete',
-                    type: 'button',
-                    style: actionStyle('smDanger', rowBusy),
-                    disabled: rowBusy,
-                    onClick: () => onRequestDelete(user),
-                  }, t('actDelete')))
-                }
-                return h('tr', { key: user.name || role },
-                  h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
-                    h('div', { style: S.inlineCell },
-                      h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, user.name || '—'),
-                      h('span', { style: S.badge() }, roleLabel(role, t)),
-                    )),
-                  h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
-                    h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'nowrap', alignItems: 'center' } },
-                      proto.vless ? h('span', { key: 'v', style: S.badge(C.accent) }, t('protoVless')) : null,
-                      proto.hysteria2 ? h('span', { key: 'h', style: S.badge(C.accent) }, t('protoHy2')) : null,
-                      proto.anytls ? h('span', { key: 'a', style: S.badge(C.accent) }, t('protoAnytls')) : null,
-                      (!proto.vless && !proto.hysteria2 && !proto.anytls) ? '—' : null,
-                    )),
-                  h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
-                    h('div', { style: S.inlineCell },
-                      h('span', { style: { fontWeight: 500 } }, formatBytes(usedBytes)),
-                      h('span', {
-                        style: { fontSize: '11px', color: C.secondary },
-                      }, t('usageDetail', {
-                        up: formatBytes(user.uplink_bytes),
-                        down: formatBytes(user.downlink_bytes),
-                      })),
-                    ),
-                  ),
-                  h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
-                    unlimited
-                      ? h('span', { style: { color: C.secondary, whiteSpace: 'nowrap' } }, t('quotaUnlimited'))
-                      : h('div', { style: S.quotaLine },
-                        h('span', { style: { minWidth: '64px' } },
-                          t('quotaGbValue', { gb: formatGb(user.quota_gb) })),
-                        h('div', { style: { ...S.bar, ...S.quotaBar } },
-                          h('div', { style: S.barFill(pct || 0, tone) })),
-                        h('span', {
-                          style: { fontSize: '11px', color: tone, minWidth: '44px', textAlign: 'right' },
-                        }, formatPercent(pct)),
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 } },
+            onlineSummary,
+            visibleUsers.length === 0
+              ? h('div', { style: S.empty }, t('onlineFilterEmpty'))
+              : h('div', { style: { ...S.tableWrap, ...S.usersScroll } },
+                h('table', { style: { ...S.table, minWidth: '1240px' } },
+                  h('thead', null, h('tr', null,
+                    th(t('colUser'), 'user'),
+                    th(t('colOnline'), 'online'),
+                    th(t('colProtocols'), 'protocols'),
+                    th(t('colUsage'), 'usage'),
+                    th(t('colQuota'), 'quota'),
+                    th(t('colStatus'), 'status'),
+                    th(t('colActions'), 'actions'),
+                  )),
+                  h('tbody', null, visibleUsers.map((user) => {
+                    const role = user.role || 'user'
+                    const proto = user.protocols || {}
+                    const quotaBytes = Number(user.quota_bytes) || 0
+                    const usedBytes = Number(user.used_bytes) || 0
+                    const unlimited = role === 'owner' || !(quotaBytes > 0)
+                    let pct = typeof user.percent === 'number' && Number.isFinite(user.percent)
+                      ? user.percent : null
+                    if (pct === null && quotaBytes > 0) {
+                      pct = Math.round((usedBytes * 10000) / quotaBytes) / 100
+                    }
+                    const tone = pct !== null && pct >= 100
+                      ? C.error : pct !== null && pct >= 80 ? C.warn : C.accent
+                    let statusText = t('statusActive')
+                    let statusColor = C.success
+                    if (user.enabled === false) {
+                      statusText = t('statusDisabled')
+                      statusColor = C.idle
+                    } else if (user.blocked_reason === 'quota') {
+                      statusText = t('statusQuotaBlocked')
+                      statusColor = C.error
+                    } else if (user.blocked_reason === 'global') {
+                      statusText = t('statusGlobalBlocked')
+                      statusColor = C.warn
+                    }
+                    const linkBusy = linkBusyName === user.name
+                    const online = onlineCount(user)
+                    const rowBusy = busy || Boolean(linkBusyName)
+                    const actions = []
+                    actions.push(h('button', {
+                      key: 'links',
+                      type: 'button',
+                      style: actionStyle('sm', rowBusy),
+                      disabled: rowBusy,
+                      onClick: () => onRequestLinks(user),
+                    }, linkBusy ? t('actLinksLoading') : t('actLinks')))
+                    if (role !== 'owner') {
+                      actions.push(h('button', {
+                        key: 'edit',
+                        type: 'button',
+                        style: actionStyle('sm', rowBusy),
+                        disabled: rowBusy,
+                        onClick: () => onRequestEdit(user),
+                      }, t('actEdit')))
+                    }
+                    if (role !== 'owner') {
+                      actions.push(h('button', {
+                        key: 'toggle',
+                        type: 'button',
+                        style: actionStyle('sm', rowBusy),
+                        disabled: rowBusy,
+                        onClick: () => onRequestToggle(user),
+                      }, user.enabled === false ? t('actEnable') : t('actDisable')))
+                    }
+                    actions.push(h('button', {
+                      key: 'reset',
+                      type: 'button',
+                      style: actionStyle('sm', rowBusy),
+                      disabled: rowBusy,
+                      onClick: () => onRequestReset(user),
+                    }, t('actReset')))
+                    if (role !== 'owner' && role !== 'general') {
+                      actions.push(h('button', {
+                        key: 'delete',
+                        type: 'button',
+                        style: actionStyle('smDanger', rowBusy),
+                        disabled: rowBusy,
+                        onClick: () => onRequestDelete(user),
+                      }, t('actDelete')))
+                    }
+                    return h('tr', { key: user.name || role },
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        h('div', { style: S.inlineCell },
+                          h('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, user.name || '—'),
+                          h('span', { style: S.badge() }, roleLabel(role, t)),
+                        )),
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        online > 0
+                          ? h('button', {
+                            type: 'button',
+                            style: S.onlineLink,
+                            title: t('onlineDetailHint'),
+                            onClick: () => onRequestOnline && onRequestOnline(user),
+                          },
+                            h(Dot, { color: C.success }),
+                            h('span', null, onlineCellLabel(user, t)),
+                          )
+                          : h('span', {
+                            style: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: C.secondary },
+                          },
+                            h(Dot, { color: C.idle }),
+                            t('onlineOffline'),
+                          ),
                       ),
-                  ),
-                  h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
-                    h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '5px' } },
-                      h(Dot, { color: online > 0 ? C.success : C.idle }),
-                      String(online),
-                    )),
-                  h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
-                    h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: statusColor } },
-                      h(Dot, { color: statusColor }),
-                      h('span', null, statusText),
-                    )),
-                  h('td', { style: S.td }, h('div', { style: S.rowActions }, actions)),
-                )
-              })),
-            ))
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'nowrap', alignItems: 'center' } },
+                          proto.vless ? h('span', { key: 'v', style: S.badge(C.accent) }, t('protoVless')) : null,
+                          proto.hysteria2 ? h('span', { key: 'h', style: S.badge(C.accent) }, t('protoHy2')) : null,
+                          proto.anytls ? h('span', { key: 'a', style: S.badge(C.accent) }, t('protoAnytls')) : null,
+                          (!proto.vless && !proto.hysteria2 && !proto.anytls) ? '—' : null,
+                        )),
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        h('div', { style: S.inlineCell },
+                          h('span', { style: { fontWeight: 500 } }, formatBytes(usedBytes)),
+                          h('span', {
+                            style: { fontSize: '11px', color: C.secondary },
+                          }, t('usageDetail', {
+                            up: formatBytes(user.uplink_bytes),
+                            down: formatBytes(user.downlink_bytes),
+                          })),
+                        ),
+                      ),
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        unlimited
+                          ? h('span', { style: { color: C.secondary, whiteSpace: 'nowrap' } }, t('quotaUnlimited'))
+                          : h('div', { style: S.quotaLine },
+                            h('span', { style: { minWidth: '64px' } },
+                              t('quotaGbValue', { gb: formatGb(user.quota_gb) })),
+                            h('div', { style: { ...S.bar, ...S.quotaBar } },
+                              h('div', { style: S.barFill(pct || 0, tone) })),
+                            h('span', {
+                              style: { fontSize: '11px', color: tone, minWidth: '44px', textAlign: 'right' },
+                            }, formatPercent(pct)),
+                          ),
+                      ),
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: statusColor } },
+                          h(Dot, { color: statusColor }),
+                          h('span', null, statusText),
+                        )),
+                      h('td', { style: S.td }, h('div', { style: S.rowActions }, actions)),
+                    )
+                  })),
+                ))
+          )
       )
     }
 
@@ -2492,25 +2918,39 @@ window.__ModuleLoader__.load({
     }
 
     function Panel({ t }) {
-      const [hosts, setHosts] = React.useState([])
-      const [hostsLoaded, setHostsLoaded] = React.useState(false)
-      const [host, setHost] = React.useState('')
+      const cachedHosts = Array.isArray(panelCache.hosts) ? panelCache.hosts : []
+      const cachedHostName = panelCache.host && cachedHosts.some((item) => item.name === panelCache.host)
+        ? panelCache.host
+        : ((cachedHosts[0] && cachedHosts[0].name) || '')
+      const cachedHostSummary = cachedHostName && panelCache.summaries[cachedHostName]
+        ? { ...panelCache.summaries[cachedHostName], cached: true }
+        : null
+      const cachedHostEvents = cachedHostName && Array.isArray(panelCache.events[cachedHostName])
+        ? panelCache.events[cachedHostName]
+        : null
+      const cachedHostSettings = cachedHostName && panelCache.settings[cachedHostName]
+        ? panelCache.settings[cachedHostName]
+        : null
+
+      const [hosts, setHosts] = React.useState(() => cachedHosts)
+      const [hostsLoaded, setHostsLoaded] = React.useState(() => panelCache.hostsLoaded === true)
+      const [host, setHost] = React.useState(() => cachedHostName)
       const [showForm, setShowForm] = React.useState(false)
       const [editingHost, setEditingHost] = React.useState(null)
       const [pendingRemove, setPendingRemove] = React.useState(null)
-      const [credentialsAvailable, setCredentialsAvailable] = React.useState(false)
-      const [hostDefaults, setHostDefaults] = React.useState(null)
+      const [credentialsAvailable, setCredentialsAvailable] = React.useState(() => panelCache.credentialsAvailable === true)
+      const [hostDefaults, setHostDefaults] = React.useState(() => panelCache.hostDefaults || null)
 
-      const [summary, setSummary] = React.useState(null)
-      const [initialLoading, setInitialLoading] = React.useState(true)
+      const [summary, setSummary] = React.useState(() => cachedHostSummary)
+      const [initialLoading, setInitialLoading] = React.useState(() => Boolean(cachedHostName && !cachedHostSummary))
       const [summaryError, setSummaryError] = React.useState('')
       const [refreshing, setRefreshing] = React.useState(false)
-      const [events, setEvents] = React.useState([])
+      const [events, setEvents] = React.useState(() => cachedHostEvents || [])
       const [eventsError, setEventsError] = React.useState('')
-      const [eventsLoading, setEventsLoading] = React.useState(true)
-      const [settings, setSettings] = React.useState(null)
+      const [eventsLoading, setEventsLoading] = React.useState(() => Boolean(cachedHostName && !cachedHostEvents))
+      const [settings, setSettings] = React.useState(() => cachedHostSettings)
       const [settingsError, setSettingsError] = React.useState('')
-      const [targets, setTargets] = React.useState(null)
+      const [targets, setTargets] = React.useState(() => panelCache.targets || null)
       const [targetsError, setTargetsError] = React.useState('')
       const [reloadingSettings, setReloadingSettings] = React.useState(false)
       const [actionError, setActionError] = React.useState('')
@@ -2520,8 +2960,9 @@ window.__ModuleLoader__.load({
       const [addOpen, setAddOpen] = React.useState(false)
       const [editUser, setEditUser] = React.useState(null)
       const [linkDialog, setLinkDialog] = React.useState(null)
+      const [onlineDetailName, setOnlineDetailName] = React.useState('')
       const [linksBusyName, setLinksBusyName] = React.useState('')
-      const [hostUsages, setHostUsages] = React.useState({})
+      const [hostUsages, setHostUsages] = React.useState(() => ({ ...panelCache.hostUsages }))
       const [hostUsageTick, setHostUsageTick] = React.useState(0)
 
       const mountedRef = React.useRef(false)
@@ -2536,6 +2977,25 @@ window.__ModuleLoader__.load({
       const linksBusyRef = React.useRef(false)
       const settingsSeqRef = React.useRef(0)
       const targetsSeqRef = React.useRef(0)
+
+      React.useEffect(() => {
+        panelCache.hosts = hosts
+        panelCache.hostsLoaded = hostsLoaded
+        panelCache.credentialsAvailable = credentialsAvailable
+        panelCache.hostDefaults = hostDefaults
+      }, [hosts, hostsLoaded, credentialsAvailable, hostDefaults])
+
+      React.useEffect(() => {
+        panelCache.host = host
+      }, [host])
+
+      React.useEffect(() => {
+        if (targets) panelCache.targets = targets
+      }, [targets])
+
+      React.useEffect(() => {
+        panelCache.hostUsages = { ...hostUsages }
+      }, [hostUsages])
 
       const loadHosts = React.useCallback(async () => {
         if (!mountedRef.current) return null
@@ -2575,6 +3035,7 @@ window.__ModuleLoader__.load({
         try {
           const d = await job
           if (mountedRef.current && hostName === hostRef.current) {
+            panelCache.summaries[hostName] = d
             setSummary(d)
             setSummaryError('')
             setHostUsages((prev) => ({ ...prev, [hostName]: usageFromSummary(d) }))
@@ -2610,7 +3071,9 @@ window.__ModuleLoader__.load({
         try {
           const d = await job
           if (!mountedRef.current || hostName !== hostRef.current) return
-          setEvents(Array.isArray(d && d.events) ? d.events : [])
+          const list = Array.isArray(d && d.events) ? d.events : []
+          panelCache.events[hostName] = list
+          setEvents(list)
           setEventsError('')
         } catch (e) {
           if (mountedRef.current && hostName === hostRef.current) setEventsError(errMsg(e))
@@ -2629,6 +3092,7 @@ window.__ModuleLoader__.load({
         try {
           const d = await apiFetch(hostPath('/settings', hostName))
           if (!mountedRef.current || seq !== settingsSeqRef.current || hostName !== hostRef.current) return
+          panelCache.settings[hostName] = d
           setSettings(d)
           setSettingsError('')
         } catch (e) {
@@ -2644,6 +3108,7 @@ window.__ModuleLoader__.load({
         try {
           const d = await apiFetch('/targets')
           if (!mountedRef.current || seq !== targetsSeqRef.current) return
+          panelCache.targets = d
           setTargets(d)
           setTargetsError('')
         } catch (e) {
@@ -2684,19 +3149,23 @@ window.__ModuleLoader__.load({
         }
         clearRetry()
         hostRef.current = host
-        setSummary(null)
+        const cachedHostSummary = host ? panelCache.summaries[host] : null
+        const cachedHostEvents = host && Array.isArray(panelCache.events[host]) ? panelCache.events[host] : null
+        const cachedHostSettings = host ? panelCache.settings[host] : null
+        setSummary(cachedHostSummary ? { ...cachedHostSummary, cached: true } : null)
         setSummaryError('')
-        setEvents([])
+        setEvents(cachedHostEvents || [])
         setEventsError('')
-        setEventsLoading(Boolean(host))
-        setSettings(null)
+        setEventsLoading(Boolean(host && !cachedHostEvents))
+        setSettings(cachedHostSettings || null)
         setSettingsError('')
         setActionError('')
         setEditUser(null)
         setAddOpen(false)
         setLinkDialog(null)
+        setOnlineDetailName('')
         setLinksBusyName('')
-        setInitialLoading(Boolean(host))
+        setInitialLoading(Boolean(host && !cachedHostSummary))
         if (!host) {
           setInitialLoading(false)
           setEventsLoading(false)
@@ -2851,6 +3320,12 @@ window.__ModuleLoader__.load({
           linksBusyRef.current = false
           if (mountedRef.current) setLinksBusyName('')
         }
+      }
+
+      const openOnlineDetail = (user) => {
+        if (!user || onlineCount(user) <= 0) return
+        setActionError('')
+        setOnlineDetailName(user.name || '')
       }
 
       const requestQuota = (user, quotaGb, closeEditor) => {
@@ -3031,6 +3506,10 @@ window.__ModuleLoader__.load({
           const res = await apiFetch('/hosts/remove', { method: 'POST', body: { name } })
           setPendingRemove(null)
           setActionError('')
+          delete panelCache.summaries[name]
+          delete panelCache.events[name]
+          delete panelCache.settings[name]
+          delete panelCache.hostUsages[name]
           const list = Array.isArray(res && res.hosts) ? res.hosts : []
           setHosts(list)
           if (hostRef.current === name) {
@@ -3041,6 +3520,7 @@ window.__ModuleLoader__.load({
               setHost('')
               setSummary(null)
               setEvents([])
+              setOnlineDetailName('')
               setSettings(null)
               setInitialLoading(false)
               setEventsLoading(false)
@@ -3067,6 +3547,9 @@ window.__ModuleLoader__.load({
       }
 
       const currentHost = hosts.find((h) => h.name === host) || null
+      const onlineDetailUser = onlineDetailName && summary && Array.isArray(summary.users)
+        ? summary.users.find((u) => u.name === onlineDetailName) || null
+        : null
       const hostForHeader = currentHost ? (currentHost.label || currentHost.host) : ''
       const hostUnconfigured = hosts.length === 0
       const periodForHeader = (summary && summary.period) || '—'
@@ -3116,7 +3599,7 @@ window.__ModuleLoader__.load({
             id: 'overview',
             title: t('overviewTitle'),
             t,
-          }, h(SummaryCards, { t, data: summary, quotaGb: currentHost ? currentHost.trafficQuotaGB : 0 }))
+          }, h(SummaryCards, { t, data: summary, quotaGb: currentHost ? currentHost.trafficQuotaGB : 0, onRequestOnline: openOnlineDetail }))
           : h('div', { style: S.panel },
             h('div', { style: { ...S.small, marginTop: 0 } },
               initialLoading ? t('loading') : t('summaryUnavailable'))))
@@ -3124,6 +3607,7 @@ window.__ModuleLoader__.load({
 
       const usersSection = host && summary
         ? h(UsersPanel, {
+          key: host,
           t,
           summary,
           onRequestAdd: () => { setActionError(''); setAddOpen(true) },
@@ -3133,6 +3617,7 @@ window.__ModuleLoader__.load({
           onRequestToggle: requestToggle,
           onRequestReset: requestReset,
           onRequestDelete: requestDelete,
+          onRequestOnline: openOnlineDetail,
           linkBusyName: linksBusyName,
           busy: userBusy,
         })
@@ -3245,6 +3730,13 @@ window.__ModuleLoader__.load({
             t,
             data: linkDialog,
             onClose: () => setLinkDialog(null),
+          })
+          : null,
+        onlineDetailUser && onlineCount(onlineDetailUser) > 0
+          ? h(OnlineDetailModal, {
+            t,
+            user: onlineDetailUser,
+            onClose: () => setOnlineDetailName(''),
           })
           : null,
         h(ConfirmDialog, {

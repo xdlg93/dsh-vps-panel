@@ -164,7 +164,7 @@ const checks = [
     && /open\s*\?\s*h\('div', \{ style: \{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 \} \},\s*extra \?/.test(src)],
   ['用户表每行单行显示且按钮等宽', /S\.inlineCell/.test(src) && /S\.quotaBar/.test(src)
     && /flexWrap: 'nowrap'/.test(src) && /actionBtn: \{ minWidth: '76px'/.test(src)
-    && /minWidth: '1120px'/.test(src)],
+    && /minWidth: '1240px'/.test(src)],
   ['不再包含配额设置卡片', !/function SettingsPanel/.test(src) && !/t\('settingsTitle'\)/.test(src)
     && !/t\('agentDefaultQuota'\)/.test(src) && !/t\('agentGlobalBudget'\)/.test(src)
     && !/t\('enforceAction'\)/.test(src)],
@@ -227,6 +227,22 @@ const checks = [
     && /editUserTitle/.test(src)],
   ['用户与配额卡片内容可滚动', /usersScroll: \{ maxHeight: 'min\(460px, 60vh\)', overflowY: 'auto'/.test(src)
     && /\.\.\.S\.usersScroll/.test(src)],
+  ['在线分项字段用于用户行和明细弹窗', /online_vless/.test(src) && /online_hysteria2/.test(src)
+    && /online_ips/.test(src) && /online_detail/.test(src) && /function OnlineDetailModal/.test(src)
+    && /onlineVlessUnavailable/.test(src) && /onlineHy2Unavailable/.test(src)
+    && /onlineHy2Incomplete/.test(src) && /available === true/.test(src) && /complete === true/.test(src)
+    && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineCell || '')
+    && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineBreakdown || '')
+    && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineDetailSummary || '')],
+  ['用户与配额卡片显示在线摘要和仅看在线筛选', /S\.usersOnlineSummary/.test(src)
+    && /onlineUsersLabel/.test(src) && /onlineCountLabel/.test(src) && /offlineUsersLabel/.test(src)
+    && /onlyOnline/.test(src) && /onlineCell/.test(src) && /colOnline: '在线数'/.test(src)],
+  ['实时概览包含多列用户卡片并同步在线口径', /function OverviewUserCard/.test(src)
+    && /S\.onlineUserGrid/.test(src) && /overviewUserCardsTitle/.test(src)
+    && /cardMonthUsage/.test(src) && /onRequestOnline/.test(src)
+    && /在线 \{online\} 人 · 在线数 \{sessions\}/.test(zh.usersOnline || '')
+    && /rolePriority/.test(src) && /role === 'owner' \? 0 : .*role === 'general' \? 1 : 2/.test(src)
+    && !/headerRight: gPct === null/.test(src)],
   ['AnyTLS 协议与链接可展示', /protoAnytls/.test(src) && /linkAnytls/.test(src)
     && /linkRow\('anytls'/.test(src) && /proto\.anytls/.test(src)],
   ['说明 owner 与 general 的区别', /usersRoleNote/.test(src)
@@ -257,6 +273,11 @@ const checks = [
     && /推送通知/.test(zh.notifySectionTitle || '') && !/function SettingsPanel/.test(src)],
   ['弹窗样式与主机表单一致', /dialog: \{[\s\S]{0,220}border: '1px solid var\(--dsw-alias-border-strong, #94a3b8\)'/.test(src)
     && /h\('div', \{ style: S\.panelHeader \},\s*h\('div', \{ style: \{ \.\.\.S\.sectionTitle, wordBreak: 'break-word' \} \}, title\)/.test(src)],
+  ['再次进入插件时使用内存缓存立即渲染并后台刷新', /const panelCache = \{/.test(src)
+    && /summaries: \{\}/.test(src) && /panelCache\.summaries\[hostName\] = d/.test(src)
+    && /cachedHostSummary/.test(src) && /panelCache\.events\[hostName\] = list/.test(src)
+    && /panelCache\.settings\[hostName\] = d/.test(src)
+    && /delete panelCache\.summaries\[name\]/.test(src)],
   ['概要加载中不显示不可用警告并支持自动重试', !/t\('agentNeedSummary'\)/.test(src)
     && /initialLoading \? t\('loading'\) : t\('summaryUnavailable'\)/.test(src) && /retryTimerRef/.test(src)],
 ]

@@ -351,6 +351,18 @@ async function setup(t, {
 test('read routes project summary, users, events, settings, targets, and links', async (t) => {
   const { agent, dshIm, dataDir, base } = await setup(t)
   assert.equal(agent.calls.length, 0, 'createApp must not call the agent eagerly')
+  const aliceRaw = agent.summary.users.find((u) => u.name === 'alice')
+  aliceRaw.online = 2
+  aliceRaw.online_vless = 1
+  aliceRaw.online_hysteria2 = 1
+  aliceRaw.online_ips = [
+    { protocol: 'vless', ip: '203.0.113.10', last_seen: 100, last_seen_at: '2026-12-31T03:16:31+00:00' },
+    { protocol: 'hysteria2', ip: '203.0.113.11', addr: '203.0.113.11:18509', connected_at: '2026-12-31T02:00:00+00:00', connected_at_ts: 90 },
+  ]
+  aliceRaw.online_detail = {
+    vless: { online: 1, available: true, ips: [{ ip: '203.0.113.10', last_seen: 100, last_seen_at: '2026-12-31T03:16:31+00:00' }] },
+    hysteria2: { online: 1, available: true, complete: true, instances: [{ ip: '203.0.113.11', addr: '203.0.113.11:18509', connected_at: '2026-12-31T02:00:00+00:00', connected_at_ts: 90 }] },
+  }
 
   const sum = await api(base, '/summary')
   assert.equal(sum.status, 200)
@@ -364,7 +376,14 @@ test('read routes project summary, users, events, settings, targets, and links',
   assert.equal(sum.data.global.enforce, false)
   assert.equal(sum.data.refresh_seconds, 60)
   assert.equal(typeof sum.data.fetched_at, 'string')
-  assert.equal(sum.data.users.find((u) => u.name === 'alice').used_bytes, 85 * GIB)
+  const sumAlice = sum.data.users.find((u) => u.name === 'alice')
+  assert.equal(sumAlice.used_bytes, 85 * GIB)
+  assert.equal(sumAlice.online, 2)
+  assert.equal(sumAlice.online_vless, 1)
+  assert.equal(sumAlice.online_hysteria2, 1)
+  assert.equal(sumAlice.online_ips.length, 2)
+  assert.equal(sumAlice.online_detail.vless.available, true)
+  assert.equal(sumAlice.online_detail.hysteria2.complete, true)
   assert.equal(sum.data.system.mem_used_pct, 60)
   assert.equal(agent.calls.filter((c) => c.command === 'summary').length, 1)
 
@@ -376,6 +395,11 @@ test('read routes project summary, users, events, settings, targets, and links',
   assert.equal(users.status, 200)
   assert.equal(users.data.users.length, 3)
   assert.equal(users.data.period, '2026-12')
+  const usersAlice = users.data.users.find((u) => u.name === 'alice')
+  assert.equal(usersAlice.online_vless, 1)
+  assert.equal(usersAlice.online_hysteria2, 1)
+  assert.equal(usersAlice.online_ips[1].addr, '203.0.113.11:18509')
+  assert.equal(usersAlice.online_detail.hysteria2.available, true)
 
   const events = await api(base, '/events?limit=2')
   assert.equal(events.status, 200)

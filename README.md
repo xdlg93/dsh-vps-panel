@@ -8,8 +8,8 @@
 
 - 多主机：hosts.json 保存多台 VPS；顶部主机切换器、主机总览和添加/编辑表单与 dsh-multi-server-monitor 主机样式一致。主机按钮和主机总览只显示主机名（如 `edge`），不显示地址；主机总览显示状态、本月用量（vnstat 全部出站/全局配额）和操作。每台主机有独立的概览、用户、设置、事件、推送通知和通知状态。
 - 主机连接：添加主机时测试连接；支持本机 SSH 私钥路径或粘贴私钥到 DSH 凭据。
-- 实时概览：Xray、Hysteria2、AnyTLS 服务状态，当月用量（vnstat 全部出站）与全局配额进度，当前 UTC 周期。卡片和区块支持展开/收起。收起后只保留标题和收起/展开按钮。
-- 用户：按用户显示角色、协议配置（含 owner/general 的 AnyTLS）、上传和下载、配额进度、在线数和封禁状态。
+- 实时概览：Xray、Hysteria2、AnyTLS 服务状态，当月用量（vnstat 全部出站）与全局配额进度，当前 UTC 周期；下方按多列用户卡片展示在线状态、在线数（含分项）和本月用量/上传下载，不含配额和操作。卡片和区块支持展开/收起。收起后只保留标题和收起/展开按钮。
+- 用户：按用户显示角色、协议配置（含 owner/general 的 AnyTLS）、上传和下载、配额进度、在线数和封禁状态；在线列显示 `2 在线（VLESS : 1  ·  HY : 1）`，点击打开在线明细（VLESS 在线 IP 与最近活跃时间、Hysteria2 `IP:端口` 与连接时间），并标记明细不可用/不完整。
 - 管理：新增用户、编辑配额、启用或停用、重置当月用量、删除用户、查看连接链接。
 - 配额：用户默认配额和最高配额由主机上的 `vpn-agent` 配置，插件只读取并用于新增/编辑用户的校验；不再提供配额设置卡片。用户与配额卡片可逐个修改用户配额。
 - 推送通知：DSH-IM 通知目标、阈值、日报/月报和测试通知在独立的“推送通知”卡片中配置。
@@ -118,6 +118,8 @@
 
 实时概览和主机总览的“本月用量”使用 vnstat 统计的整机全部出站流量（tx），并与该主机在“编辑主机”中设置的全局流量配额比较。插件从 `vpn-agent summary` 读取 `vnstat.month_tx_bytes`（也兼容 `summary.outbound_month_bytes`、`vnstat.month.tx` 等字段）；`vpn-agent` 未返回这些字段时显示“等待 vnstat 统计”，不会用按用户双向合计的 `total_bytes` 冒充 vnstat 出站量。
 
+用户表/用户卡片中的“本月用量”是 `vpn-agent` 按用户统计的 `uplink_bytes + downlink_bytes`：`↑` 为上传（客户端→服务器），`↓` 为下载（服务器→客户端）；包含 VLESS 与 Hysteria2，不含 AnyTLS 和非 VPN 流量。它与 vnstat 整机出站口径不同：vnstat `tx` 只统计服务器默认网卡的全部出站，包含协议开销、其他服务等，因此两者通常不相等。
+
 ## AnyTLS 链接
 
 `summary.users[].protocols.anytls` 和 `GET /users/:name/links` 的 `anytls` 字段由 `vpn-agent` 提供。插件按返回结果显示 AnyTLS 协议标签和链接：`owner` 与 `general` 均可使用 AnyTLS，需要 VPS 上的 `vpn-agent` 为对应角色返回 `anytls` 字段；普通用户不返回。AnyTLS 不纳入用户用量统计和配额。如果 `vpn-agent` 未返回 `anytls`，链接显示为“未配置”。
@@ -164,9 +166,9 @@ HTTP API、数据形状和通知状态的详细说明见 [docs/DETAIL.md](docs/D
 - 线上部署的 `vpn-agent` CLI 没有 `settings` 子命令，插件改为读取 `summary.settings` 获取当前配额和全局设置。
 - AnyTLS 不纳入用量统计、配额和通知；owner 和 general 的 AnyTLS 协议与链接需要 VPS 上的 `vpn-agent` 返回对应字段。
 - 概览与主机总览的 vnstat 本月用量需要 `vpn-agent summary` 返回 `vnstat.month_tx_bytes`；当前尚未提供时界面显示“等待 vnstat 统计”。
-- 用户“在线”数取决于 `vpn-agent` 的统计口径；只统计 Hysteria2 时，VLESS 已连接用户仍会显示 0，需要 `vpn-agent` 合并 Xray 在线数。
+- 在线数由 `vpn-agent` 汇总：VLESS 为唯一在线 IP 数，Hysteria2 为客户端实例数，AnyTLS 不计入；同一设备同时使用 VLESS 和 Hysteria2 可能显示为 2，`general` 共享账号会汇总所有使用者。
 - 普通用户默认配额和最高配额由主机 `vpn-agent` 配置；插件不再提供修改入口。
 - Hysteria2 修改用户或配额需要重启服务，约 1 秒断流无法避免。
-- 在线数来自 Hysteria2 在线查询；VLESS 在线数不保证准确，`0` 表示未观测到。
+- VLESS IP 明细依赖 Xray 在线 IP API，Hysteria2 `IP:端口` 明细由服务日志重建；接口或日志不可用、日志不完整时，明细分项会标记“明细不可用”或“明细不完整”。
 - 通知依赖 DSH 进程运行。DSH 停止时，VPS agent 仍会采集和执行配额，但通知会在 DSH 恢复后的下一轮检查发送。
 - 通知目标是插件级全局设置；多台主机共用同一个 DSH-IM 目标和阈值开关，但各自的已发送状态独立。主机切换器默认选中第一台主机，切换选择不跨刷新持久化。

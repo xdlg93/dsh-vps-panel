@@ -44,6 +44,23 @@ const sampleSummary = {
       protocols: { vless: true, hysteria2: false },
       quota_bytes: 1000, quota_gb: 1, uplink_bytes: 400, downlink_bytes: 500, used_bytes: 900,
       percent: 90, online: 2,
+      online_vless: 1,
+      online_hysteria2: 1,
+      online_ips: [
+        { protocol: 'vless', ip: '203.0.113.10', last_seen: 123, last_seen_at: '2026-12-31T03:16:31+00:00', secret: 'x' },
+        { protocol: 'hysteria2', ip: '203.0.113.11', addr: '203.0.113.11:18509', connected_at: '2026-12-31T02:00:00+00:00', connected_at_ts: 456, secret: 'x' },
+        { protocol: 'anytls', ip: '203.0.113.12' },
+      ],
+      online_detail: {
+        vless: {
+          online: 1, available: true, secret: 'x',
+          ips: [{ ip: '203.0.113.10', last_seen: 123, last_seen_at: '2026-12-31T03:16:31+00:00', secret: 'x' }],
+        },
+        hysteria2: {
+          online: 1, available: true, complete: true, secret: 'x',
+          instances: [{ ip: '203.0.113.11', addr: '203.0.113.11:18509', connected_at: '2026-12-31T02:00:00+00:00', connected_at_ts: 456, secret: 'x' }],
+        },
+      },
     },
   ],
 }
@@ -129,7 +146,73 @@ test('summary projection derives percentages and drops unknown data', () => {
   assert.equal(s.users[0].percent, null)
   assert.equal(s.users[0].used_bytes, 30)
   assert.deepEqual(s.users[1].protocols, { vless: true, hysteria2: false, anytls: false })
+  assert.equal(s.users[1].online, 2)
+  assert.equal(s.users[1].online_vless, 1)
+  assert.equal(s.users[1].online_hysteria2, 1)
+  assert.equal(s.users[1].online_ips.length, 2)
+  assert.deepEqual(s.users[1].online_ips[0], {
+    protocol: 'vless', ip: '203.0.113.10', last_seen: 123, last_seen_at: '2026-12-31T03:16:31+00:00',
+  })
+  assert.deepEqual(s.users[1].online_ips[1], {
+    protocol: 'hysteria2', ip: '203.0.113.11', addr: '203.0.113.11:18509',
+    connected_at: '2026-12-31T02:00:00+00:00', connected_at_ts: 456,
+  })
+  assert.deepEqual(s.users[1].online_detail, {
+    vless: {
+      online: 1,
+      available: true,
+      ips: [{ ip: '203.0.113.10', last_seen: 123, last_seen_at: '2026-12-31T03:16:31+00:00' }],
+    },
+    hysteria2: {
+      online: 1,
+      available: true,
+      complete: true,
+      instances: [{
+        ip: '203.0.113.11', addr: '203.0.113.11:18509',
+        connected_at: '2026-12-31T02:00:00+00:00', connected_at_ts: 456,
+      }],
+    },
+  })
+  assert.equal(s.users[0].online, 0)
+  assert.equal(s.users[0].online_vless, null)
+  assert.equal(s.users[0].online_hysteria2, null)
+  assert.deepEqual(s.users[0].online_ips, [])
+  assert.deepEqual(s.users[0].online_detail, {
+    vless: { online: null, available: false, ips: [] },
+    hysteria2: { online: null, available: false, complete: false, instances: [] },
+  })
   assert.throws(() => normalizeSummary({ ok: true }), /summary 响应格式不正确/)
+})
+
+test('summary projection preserves online detail flags and derives missing totals', () => {
+  const s = normalizeSummary({
+    ok: true,
+    period: '2026-12',
+    users: [
+      {
+        name: 'bob', online: 3, online_vless: 2, online_hysteria2: 1,
+        online_detail: {
+          vless: { online: 2, available: false, ips: [] },
+          hysteria2: { online: 1, available: true, complete: false, instances: [] },
+        },
+      },
+      {
+        name: 'carol',
+        online_vless: 1, online_hysteria2: 2,
+        online_detail: {
+          vless: { online: 1, available: true, ips: [{ ip: '203.0.113.20', last_seen: 10 }] },
+          hysteria2: { online: 2, available: true, complete: true, instances: [] },
+        },
+      },
+    ],
+  })
+  assert.equal(s.users[0].online_detail.vless.available, false)
+  assert.equal(s.users[0].online_detail.hysteria2.available, true)
+  assert.equal(s.users[0].online_detail.hysteria2.complete, false)
+  assert.equal(s.users[1].online, 3)
+  assert.deepEqual(s.users[1].online_ips, [
+    { protocol: 'vless', ip: '203.0.113.20', last_seen: 10, last_seen_at: '' },
+  ])
 })
 
 test('summary projection extracts vnstat monthly outbound bytes', () => {

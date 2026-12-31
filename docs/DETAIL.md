@@ -28,6 +28,7 @@ ssh -i <keyPath> -o IdentitiesOnly=yes -p <port> -o BatchMode=yes -o ConnectTime
 - 读命令超时 20 秒；写命令超时 45 秒，不短于契约要求的 30 秒。
 - 主机列表来自 `hosts.json`；没有 `hosts.json` 时首次启动会从旧 `host.json` 或插件配置中的 `host/port/user/keyPath` 生成第一台主机。没有主机时调用 VPS 的路由返回 `409 host-not-configured`。
 - `summary.outbound_month_bytes` 来自 `vpn-agent summary` 的 vnstat 数据（优先 `vnstat.month_tx_bytes`，兼容 `vnstat.month.tx`、`outbound_month_bytes` 等字段）；缺失时为 `null`，界面显示“等待 vnstat 统计”。本月用量与全局配额的对比使用该出站值和当前主机的 `trafficQuotaGB`（十进制 GB，1T=1000GB），不使用按用户双向合计的 `total_bytes`，也不使用 agent 的 `global.budget_bytes`；`GET /summary` 返回的 `global` 字段同样会按当前主机配额覆盖为十进制预算、vnstat 出站用量和对应百分比，与界面及通知保持一致。
+- `normalizeSummary` 白名单保留用户的 `online_vless`、`online_hysteria2`、`online_ips` 和 `online_detail`；明细条目只保留 IP、端口、协议与时间字段。旧版 `vpn-agent` 未返回分项时，分项为不可用状态，界面仍显示合计在线数，不把缺失明细当作 0。
 - 每台主机有自己的 `AgentClient`、摘要缓存、`hostError` 和通知状态。按主机的路由通过 `?host=<主机名>` 选择运行时；未带参数时默认第一台主机，指定不存在的主机返回 `404 host-not-found`。
 - 认证方式为 `keyPath` 时直接 `ssh -i <expandHome(keyPath)>`；为 `credential` 时从该主机的 DSH 凭据记录（`dsh-vps-panel/h-...`，旧单主机迁移沿用 `dsh-vps-panel/host`）读取私钥，每次 SSH 调用写入 `0700` 临时目录下的 `0600` 文件，调用结束后删除。`hosts.json`、日志、审计和 API 响应都不包含私钥内容。
 - `POST /hosts/test` 与 `POST /hosts/add`、`POST /hosts/update` 通过临时 `AgentClient` 执行一次 `summary`，不写入连接状态、不共享摘要缓存。保存成功后更新对应主机的连接并清空该主机的摘要缓存。
@@ -340,12 +341,16 @@ quota == 0 或 role == owner         -> 不通知
 
 - 主机切换器、主机总览和编辑主机标题只显示主机名（`label`，例如 `edge`），不显示地址；主机总览的列为主机、状态、本月用量、操作，不显示地址、SSH 用户和认证方式。
 - 实时概览（标题“实时概览”）的“本月用量 / 全局配额”使用 vnstat 全部出站与该主机的 `trafficQuotaGB` 对比；主机总览的本月用量列取各主机 `summary` 的同一口径。
+- 实时概览在顶部三张概览卡下方增加多列用户卡片，固定 owner 第一、general 第二，其余用户按在线优先排序；显示用户名、角色、在线数与 `VLESS : n  ·  HY : n` 分项、本月用量及上传/下载；不显示配额和操作按钮。概览“用户 / 在线”卡的明细同时显示总用户数、在线用户数和在线数。
 - 不再提供配额设置卡片：普通用户默认配额和最高配额由主机 `vpn-agent` 配置，插件只读取并在新增/编辑用户时校验；全局硬限制不再设置。
 - 全局流量配额（单位 T，默认 2T）移入添加/编辑主机表单，保存为 `hosts.json` 的 `trafficQuotaGB`；它只用于 vnstat 出站展示和全局用量通知，不参与 VPS agent 配额检查。
 - DSH-IM 通知目标、阈值、日报/月报和测试通知位于独立的“推送通知”折叠卡片（id `notify`）。推送目标与消息格式并排在同一行，阈值通知与用量简报位于下一行；两行共用等宽双列网格，左列左右边缘对齐、右列左右边缘对齐，窄屏自动改为单列；保存/测试按钮与测试提示位于底部同一行。
 - 事件记录卡片标题说明为单行“最近 100 条操作与配额事件，查询更多事件：vpn-agent events --limit 500。”；卡片内不嵌套小卡片，也不再单独显示命令文本块或复制按钮。
-- 所有模态弹窗（添加用户、编辑用户、连接链接、确认框）使用与添加/编辑主机相同的标题栏、边框、字号、间距和按钮样式，只是以遮罩弹窗显示。
+- 用户与配额卡片顶部显示在线用户数、在线数和离线数，并提供“仅看在线”筛选；用户表“在线数”列位于用户名右侧，在线时显示 `2 在线（VLESS : 1  ·  HY : 1）` 并可点击，离线显示 `离线`。
+- 点击用户表或概览用户卡片中的在线数打开“在线明细”弹窗：按协议分组展示 `online_ips`（VLESS 为 IP 与最后活跃时间，Hysteria2 为 `IP:端口` 与连接时间），并根据 `online_detail` 的 `available`/`complete` 标记“明细可用/明细不可用/明细完整/明细不完整”；不可用时不伪造条目，不完整时保留已知条目并提示缺失数量。
+- 所有模态弹窗（添加用户、编辑用户、连接链接、在线明细、确认框）使用与添加/编辑主机相同的标题栏、边框、字号、间距和按钮样式，只是以遮罩弹窗显示。
 - 初始加载主机概要期间，实时概览显示“加载中”，不再出现“VPS 概要不可用”设置警告；首次概要请求失败会自动重试一次，之后仍可手动刷新。
+- 插件面板在内存中缓存上次的 `hosts`、各主机 `summary`、`events`、`settings`、`targets` 和主机用量。切换离开后再次进入时立即用缓存渲染实时概览和用户与配额（标题显示“缓存数据”），同时在后台刷新；刷新完成后切回“实时数据”。缓存只存在当前页面内存中，不写入磁盘；刷新整个 DSH 页面或重载插件后清空，首次进入仍需等待首次 `/summary` 返回。删除主机时清理对应主机缓存。
 
 ## 面板安全
 

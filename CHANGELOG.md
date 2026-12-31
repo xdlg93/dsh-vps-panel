@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.1.2
+
+### Added
+
+- `normalizeSummary` preserves `online_vless`, `online_hysteria2`, `online_ips`
+  and `online_detail`, with whitelisted fields and unavailable flags for older
+  agents.
+- Users and quotas card shows an online summary (online users, online count,
+  offline users), an "online only" filter, and a clickable online count column
+  next to each user. Online rows read `2 online (VLESS : 1  ·  HY : 1)`;
+  offline rows show a muted offline state.
+- Online detail dialog groups `online_ips` by protocol: VLESS IPs with last-seen
+  time and Hysteria2 IP:port instances with connection time. It marks details
+  available/unavailable and complete/incomplete, preserves partial entries and
+  reports missing counts.
+- Realtime overview now includes a responsive multi-column grid of user cards:
+  owner first, general second, remaining users online-first. Each card shows
+  role, online status/count with protocol breakdown, and monthly usage with
+  upload/download detail; quota and actions are intentionally omitted.
+- Added an in-memory panel cache across sidebar panel switches. Re-entering the
+  plugin renders the last overview, users, online cards, events and settings
+  immediately with a cached label while refreshing in the background. Cache is
+  not written to disk and is cleaned up when a host is removed.
+
+### Changed
+
+- Removed the green status badge from the monthly usage / global quota card.
+- Reduced the online/offline and online-summary number font sizes, and unified
+  protocol breakdown formatting to `VLESS : n  ·  HY : n` in cards, table rows
+  and the detail dialog.
+- The realtime overview users/online card now shows total users, online users
+  and online count separately.
+- Documented the difference between vnstat host outbound traffic and vpn-agent
+  per-user upload/download accounting.
+
+### Fixed
+
+- Re-entering the plugin no longer waits on the summary SSH call just to show
+  the overview and users cards; cached data renders immediately and refreshes
+  in the background.
+
 ## 0.1.1
 
 ### Added

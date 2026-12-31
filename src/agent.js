@@ -174,6 +174,76 @@ function bool(v) {
   return v === true
 }
 
+function optionalFinite(v) {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+function normalizeVlessIp(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const ip = typeof raw.ip === 'string' ? raw.ip : ''
+  if (!ip) return null
+  return {
+    ip,
+    last_seen: finite(raw.last_seen),
+    last_seen_at: typeof raw.last_seen_at === 'string' ? raw.last_seen_at : '',
+  }
+}
+
+function normalizeHysteriaInstance(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const ip = typeof raw.ip === 'string' ? raw.ip : ''
+  const addr = typeof raw.addr === 'string' ? raw.addr : ''
+  if (!ip && !addr) return null
+  return {
+    ip,
+    addr,
+    connected_at: typeof raw.connected_at === 'string' ? raw.connected_at : '',
+    connected_at_ts: finite(raw.connected_at_ts),
+  }
+}
+
+function normalizeOnlineDetail(raw) {
+  const d = raw && typeof raw === 'object' ? raw : {}
+  const v = d.vless && typeof d.vless === 'object' ? d.vless : {}
+  const h = d.hysteria2 && typeof d.hysteria2 === 'object' ? d.hysteria2 : {}
+  return {
+    vless: {
+      online: optionalFinite(v.online),
+      available: bool(v.available),
+      ips: Array.isArray(v.ips) ? v.ips.map(normalizeVlessIp).filter(Boolean) : [],
+    },
+    hysteria2: {
+      online: optionalFinite(h.online),
+      available: bool(h.available),
+      complete: bool(h.complete),
+      instances: Array.isArray(h.instances) ? h.instances.map(normalizeHysteriaInstance).filter(Boolean) : [],
+    },
+  }
+}
+
+function normalizeOnlineIps(rawIps, detail) {
+  if (Array.isArray(rawIps)) {
+    return rawIps.map((raw) => {
+      if (!raw || typeof raw !== 'object') return null
+      if (raw.protocol === 'vless') {
+        const entry = normalizeVlessIp(raw)
+        return entry ? { protocol: 'vless', ...entry } : null
+      }
+      if (raw.protocol === 'hysteria2') {
+        const entry = normalizeHysteriaInstance(raw)
+        return entry ? { protocol: 'hysteria2', ...entry } : null
+      }
+      return null
+    }).filter(Boolean)
+  }
+  return [
+    ...detail.vless.ips.map((entry) => ({ protocol: 'vless', ...entry })),
+    ...detail.hysteria2.instances.map((entry) => ({ protocol: 'hysteria2', ...entry })),
+  ]
+}
+
 function round1(v) {
   return Math.round(v * 10) / 10
 }
@@ -234,6 +304,13 @@ export function normalizeSummary(raw) {
     const percent = typeof u?.percent === 'number' && Number.isFinite(u.percent)
       ? round1(u.percent)
       : percentOf(usedBytes, quotaBytes)
+    const onlineDetail = normalizeOnlineDetail(u?.online_detail)
+    const onlineVless = optionalFinite(u?.online_vless) ?? onlineDetail.vless.online
+    const onlineHysteria2 = optionalFinite(u?.online_hysteria2) ?? onlineDetail.hysteria2.online
+    const reportedOnline = optionalFinite(u?.online)
+    const online = reportedOnline !== null
+      ? reportedOnline
+      : (onlineVless ?? 0) + (onlineHysteria2 ?? 0)
     return {
       name,
       role: typeof u?.role === 'string' ? u.role : 'user',
@@ -250,7 +327,11 @@ export function normalizeSummary(raw) {
       downlink_bytes: finite(u?.downlink_bytes),
       used_bytes: usedBytes,
       percent,
-      online: finite(u?.online),
+      online,
+      online_vless: onlineVless,
+      online_hysteria2: onlineHysteria2,
+      online_ips: normalizeOnlineIps(u?.online_ips, onlineDetail),
+      online_detail: onlineDetail,
     }
   })
 
