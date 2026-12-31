@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "VPS 面板",
+    "description": "通过 SSH 管理多台 VPS 上的 vpn-agent：主机切换器和主机总览、添加并测试主机连接、查看 Xray/Hysteria2/AnyTLS 服务状态与用户配额、管理用户与连接链接，并支持 DSH-IM 配额通知。需要在 VPS 上安装 vpn-agent，并在面板中配置 SSH 私钥路径或粘贴私钥。"
+  }
+}

@@ -1,0 +1,65 @@
+# Dependencies and build output
+node_modules/
+package-lock.json
+dist/
+build/
+
+# Package archives: keep release tarballs under docs/pkg
+*.tgz
+!docs/pkg/*.tgz
+
+# Screenshots and images: keep plugin icons
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+!icon.svg
+!docs/icons/**
+!docs/pkg/**
+
+# Logs and temporary artifacts
+*.log
+*.log.*
+logs/
+tmp/
+.tmp/
+temp/
+*.tmp
+tmp-*
+scratch-*
+debug-*
+dump-*
+*.bak
+*.orig
+*.rej
+
+# Test output
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+*.lcov
+
+# Plugin runtime data and secrets
+hosts.json
+known_hosts.json
+.credentials.yaml
+*.sqlite
+*.db
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.code-workspace

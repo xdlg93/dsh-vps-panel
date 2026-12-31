@@ -1,0 +1,69 @@
+{
+  "name": "dsh-vps-panel",
+  "version": "0.1.0",
+  "description": "Manages multiple VPS VPN agents from DSH: host switcher and overview, SSH host setup, per-user quota progress, VLESS, Hysteria2 and owner AnyTLS links, events, and quota notifications through DSH-IM.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "docs/DETAIL.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": ">=3.18.4 <4"
+  },
+  "engines": {
+    "dsh": ">=0.2.3-alpha.2 <0.5.0",
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --test test/*.test.js && node test/client-check.mjs && node test/smoke-routes.mjs",
+    "check:client": "node test/client-check.mjs",
+    "check:routes": "node test/smoke-routes.mjs",
+    "pack:release": "node scripts/pack-release.mjs",
+    "publish:index": "node scripts/publish-market-index.mjs",
+    "verify:index": "node scripts/verify-index-digests.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "vpn",
+    "vps",
+    "xray",
+    "vless",
+    "hysteria2",
+    "anytls",
+    "quota",
+    "ssh",
+    "multi-host"
+  ],
+  "license": "MIT",
+  "author": "xdlg93",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xdlg93/dsh-vps-panel.git"
+  }
+}

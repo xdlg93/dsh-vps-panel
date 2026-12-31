@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "VPS panel",
+    "description": "Manages vpn-agent on multiple VPS hosts over SSH: host switcher and overview, host setup with connection test, Xray/Hysteria2/AnyTLS status, per-user quotas and links, and DSH-IM quota notifications. Requires vpn-agent on each VPS and an SSH private key path or pasted private key in the panel."
+  }
+}

@@ -1,0 +1,31 @@
+# dsh-vps-panel: VPS VPN 用户与配额面板。
+# 主机连接、SSH 密钥和 vpn-agent 路径在面板的“主机设置”中添加并测试；
+# 下面保留 host/port/user/keyPath 仅作为可选初始值，留空即可。
+# 通知目标留空时不会发送 DSH-IM 消息，可在面板“设置”里选择并保存。
+- insert:
+    - id: vps-panel
+      name: dsh-vps-panel
+      config:
+        host: ''
+        port: 22
+        user: root
+        keyPath: ''
+        agentPath: /usr/local/bin/vpn-agent
+        refreshSeconds: 60
+        defaultQuotaGB: 20
+        maxQuotaGB: 100
+        globalBudgetGB: 2000
+        globalEnforce: false
+        ownerName: owner
+        generalName: general
+        notify:
+          enabled: true
+          botId: ''
+          targetId: ''
+          format: plain
+          user80: true
+          user100: true
+          global80: true
+          global100: true
+          daily: false
+          monthly: false

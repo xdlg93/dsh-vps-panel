@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-vps-panel</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    max-width: 44rem; margin: 4rem auto; padding: 0 1.25rem;
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", sans-serif;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: .25rem; }
+  .sub { color: #6b7280; margin-top: 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+  pre { background: #f4f4f5; padding: .9rem 1rem; border-radius: 6px; overflow-x: auto; }
+  @media (prefers-color-scheme: dark) { pre { background: #27272a; } }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #e4e4e7; }
+  th { font-weight: 600; }
+  .muted { color: #6b7280; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>dsh-vps-panel</h1>
+<p class="sub">在 DSH 中管理多台 VPS 上的 VPN 用户、配额、连接链接和事件，通过 SSH 调用 vpn-agent。</p>
+
+<h2>安装</h2>
+<pre>dsh plugin --profile web install dsh-vps-panel</pre>
+<p class="muted">也可以在 DSH 的插件市场里搜索 <code>dsh-vps-panel</code>。</p>
+
+<h2>功能</h2>
+<ul>
+  <li>多主机切换器、主机总览和添加/编辑主机表单；SSH 私钥路径或粘贴私钥到 DSH 凭据。</li>
+  <li>实时概览：服务状态、vnstat 全部出站用量与主机全局流量配额、用户数。</li>
+  <li>用户与配额：单行用户表、编辑配额、配额进度、角色上限（general 最高 1TiB）。</li>
+  <li>VLESS、Hysteria2 和 AnyTLS 链接，默认掩码，显式确认后复制。</li>
+  <li>独立“推送通知”卡片：DSH-IM 目标、阈值、日报/月报和测试消息。</li>
+</ul>
+
+<h2>版本</h2>
+<table>
+<thead><tr><th>版本</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/xdlg93/dsh-vps-panel/releases/tag/v0.1.0">0.1.0</a></td><td>首个版本：多主机管理、主机总览、实时概览、配额与链接、推送通知</td></tr>
+</tbody>
+</table>
+
+<h2>链接</h2>
+<ul>
+  <li><a href="index.json">市场索引 index.json</a></li>
+  <li><a href="https://github.com/xdlg93/dsh-vps-panel">GitHub 仓库</a></li>
+  <li><a href="RELEASING.md">发版手册</a></li>
+</ul>
+</body>
+</html>

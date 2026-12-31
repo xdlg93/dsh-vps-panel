@@ -1,0 +1,82 @@
+name: Release
+
+# Releases are published by GitHub Actions: the runner's GITHUB_TOKEN has
+# contents:write and gh is preinstalled.
+#
+# Triggers:
+#   - push a v* tag            -> publish the release for that tag
+#   - change docs/releases/**  -> refresh the releases listed by notes files
+#   - workflow_dispatch        -> publish a given tag, or refresh all when empty
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - main
+      - master
+    paths:
+      - 'docs/releases/**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish, for example v0.1.0 (blank refreshes all notes files)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_INPUT: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${TAG_INPUT}" ]; then
+            targets="${TAG_INPUT}"
+          elif [ "${REF_TYPE}" = "tag" ]; then
+            targets="${REF_NAME}"
+          else
+            targets="$(ls docs/releases/*.md 2>/dev/null | sed 's#docs/releases/##; s#\.md$##' | tr '\n' ' ' || true)"
+          fi
+          echo "targets: ${targets:-<none>}"
+
+          for TAG in ${targets}; do
+            if ! git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+              echo "skip ${TAG}: no such tag"
+              continue
+            fi
+            if [ -f "docs/releases/${TAG}.md" ]; then
+              NOTES="--notes-file docs/releases/${TAG}.md"
+            else
+              NOTES="--generate-notes"
+            fi
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              gh release edit "${TAG}" --title "${TAG}" ${NOTES}
+              echo "updated ${TAG}"
+            else
+              gh release create "${TAG}" --title "${TAG}" ${NOTES}
+              echo "created ${TAG}"
+            fi
+
+            CANONICAL="dsh-vps-panel-${TAG#v}.tgz"
+            if [ -f "docs/pkg/${CANONICAL}" ]; then
+              gh release upload "${TAG}" "docs/pkg/${CANONICAL}" --clobber
+            fi
+            while IFS= read -r asset; do
+              [ -z "${asset}" ] && continue
+              [ "${asset}" = "${CANONICAL}" ] && continue
+              gh release delete-asset "${TAG}" "${asset}" --yes
+            done < <(gh release view "${TAG}" --json assets --jq '.assets[].name')
+          done
