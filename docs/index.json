@@ -55,6 +55,20 @@
       },
       "versions": [
         {
+          "version": "0.1.2",
+          "publishTimestamp": 1798726840,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xdlg93/dsh-vps-panel",
+            "commit": "b7d57b11b4c1e3fcb32e8412a960736d10387dc9"
+          },
+          "engines": {
+            "dsh": ">=0.2.3-alpha.2 <0.5.0"
+          },
+          "tgz": "https://xdlg93.github.io/dsh-vps-panel/pkg/dsh-vps-panel-0.1.2.tgz",
+          "tgzSha256": "814a74a042adae173ad3257cb1d64631780be487cefb918a09d5a38df3f7a8d2"
+        },
+        {
           "version": "0.1.1",
           "publishTimestamp": 1798709720,
           "source": {
