@@ -154,6 +154,7 @@ const checks = [
   ['不硬编码旧 HOME', !src.includes('/home/' + 'xdl')],
   ['服务卡片展示三项服务', /key: 'xray'/.test(src) && /key: 'hysteria-server'/.test(src) && /key: 'anytls-server'/.test(src)],
   ['总览显示全局配额与周期', /usedOfBudget/.test(src) && /usageMeta/.test(src)
+    && /detail: `\$\{usageAmount\} · \$\{t\('usageMeta'/.test(src)
     && /全局配额/.test(zh.cardUsage || '') && /Global quota/.test(en.cardUsage || '')],
   ['概览不展示系统状态', !/t\('cardSystem'\)/.test(src)],
   ['卡片与弹窗样式参考多机监控', /panelBg: 'var\(--dsw-alias-bg-elevated, transparent\)'/.test(src)
@@ -223,6 +224,15 @@ const checks = [
     && /id: 'notify'/.test(src) && /id: 'events'/.test(src) && /id: 'hosts'/.test(src)],
   ['新增用户按钮位于用户与配额卡片', /function UsersPanel[\s\S]*?t\('addUser'\)[\s\S]*?function NotifyPanel/.test(src)
     && !/setAddOpen\(true\)[\s\S]{0,80}t\('addUser'\)/.test(src.slice(src.indexOf('function Panel')))],
+  ['新增用户和编辑配额弹窗收窄为紧凑宽度并对齐输入框', /function Modal\(\{ t, title, onClose, children, zIndex, maxWidth \}\)/.test(src)
+    && /function UserForm[\s\S]*?maxWidth: '340px'[\s\S]*?function UserEditForm/.test(src)
+    && /function UserEditForm[\s\S]*?maxWidth: '340px'[\s\S]*?function HostSwitcher/.test(src)
+    && /style: \{ \.\.\.S\.input, width: '100%' \}/.test(src)],
+  ['新增用户和编辑配额弹窗使用紧凑纵向字段布局', /modalField: \{ display: 'flex', flexDirection: 'column', gap: '4px'/.test(src)
+    && /function UserForm[\s\S]*?S\.modalField[\s\S]*?function UserEditForm/.test(src)
+    && /function UserEditForm[\s\S]*?S\.modalField[\s\S]*?function HostSwitcher/.test(src)
+    && !/function UserForm[\s\S]*?S\.fieldWrapWide[\s\S]*?function UserEditForm/.test(src)
+    && !/function UserEditForm[\s\S]*?S\.fieldWrapWide[\s\S]*?function HostSwitcher/.test(src)],
   ['用户操作提供编辑按钮与编辑弹窗', /t\('actEdit'\)/.test(src) && /function UserEditForm/.test(src)
     && /editUserTitle/.test(src)],
   ['用户与配额卡片内容可滚动', /usersScroll: \{ maxHeight: 'min\(460px, 60vh\)', overflowY: 'auto'/.test(src)
@@ -237,9 +247,12 @@ const checks = [
   ['用户与配额卡片显示在线摘要和仅看在线筛选', /S\.usersOnlineSummary/.test(src)
     && /onlineUsersLabel/.test(src) && /onlineCountLabel/.test(src) && /offlineUsersLabel/.test(src)
     && /onlyOnline/.test(src) && /onlineCell/.test(src) && /colOnline: '在线数'/.test(src)],
-  ['实时概览包含多列用户卡片并同步在线口径', /function OverviewUserCard/.test(src)
-    && /S\.onlineUserGrid/.test(src) && /overviewUserCardsTitle/.test(src)
+  ['实时概览包含多列用户卡片并同步在线口径且无小标题', /function OverviewUserCard/.test(src)
+    && /S\.onlineUserGrid/.test(src) && !/overviewUserCardsTitle/.test(src)
+    && !/overviewUserCardsHint/.test(src)
     && /cardMonthUsage/.test(src) && /onRequestOnline/.test(src)
+    && /onlineUserGrid: \{ display: 'flex', gap: '12px', flexWrap: 'wrap'/.test(src)
+    && /onlineUserCard: \{[\s\S]{0,120}flex: '1 1 200px', minWidth: '170px'/.test(src)
     && /在线 \{online\} 人 · 在线数 \{sessions\}/.test(zh.usersOnline || '')
     && /rolePriority/.test(src) && /role === 'owner' \? 0 : .*role === 'general' \? 1 : 2/.test(src)
     && !/headerRight: gPct === null/.test(src)],
@@ -254,7 +267,7 @@ const checks = [
     && !/function HostOverview[\s\S]*?hostAuthColumn[\s\S]*?function HostOnboarding/.test(src)
     && /usages: hostUsages/.test(src)],
   ['概览和主机总览按 vnstat 出站用量与全局配额展示', /outbound_month_bytes/.test(src) && /usageFromSummary/.test(src)
-    && /vnstatUnavailable/.test(src) && /vnstat 全部出站/.test(zh.usageMeta || '')
+    && /vnstatUnavailable/.test(src) && /周期 : \{period\}（UTC） · vnstat 出站/.test(zh.usageMeta || '')
     && /hostPath\('\/summary', h\.name\)/.test(src)],
   ['全局配额按十进制 T 格式显示', /function formatQuotaGb/.test(src)
     && /formatQuotaGb\(quota\)/.test(src) && /usedOfBudget/.test(src)

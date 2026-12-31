@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.3
+
+### Changed
+
+- Add-user and edit-user dialogs now use compact horizontal-aligned forms:
+  fixed the vertical field stretching caused by row-oriented `fieldWrap`
+  styles, reduced form spacing, and placed quota and protocols side by side.
+- Both add-user and edit-user dialogs now have a compact 340px width with
+  full-width inputs aligned to the dialog content area.
+- Realtime overview user cards now use the same adaptive flex wrapping as the
+  top summary cards (`flex: 1 1 200px`, `minWidth: 170px`), so three cards fit
+  side by side at the same container widths. The user-card subheading and hint
+  line were removed.
+- The monthly usage / global quota card subtitle is now a single line combining
+  usage, period and vnstat outbound:
+  `45.49 GB / 2T · 周期 : 2026-12（UTC） · vnstat 出站`.
+
 ## 0.1.2
 
 ### Added

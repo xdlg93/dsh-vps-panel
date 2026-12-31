@@ -1,6 +1,6 @@
 {
   "name": "dsh-vps-panel",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Manages multiple VPS VPN agents from DSH: host switcher and overview, SSH host setup, per-user quota progress, VLESS, Hysteria2 and owner AnyTLS links, events, and quota notifications through DSH-IM.",
   "type": "module",
   "main": "index.js",

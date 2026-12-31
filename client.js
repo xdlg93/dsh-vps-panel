@@ -152,7 +152,7 @@ window.__ModuleLoader__.load({
       globalWarn: '接近配额',
       globalOver: '超出配额',
       usedOfBudget: '{used} / {budget}',
-      usageMeta: '周期 {period}（UTC） · vnstat 全部出站',
+      usageMeta: '周期 : {period}（UTC） · vnstat 出站',
       enforceHard: '硬限制',
       enforceWarn: '仅告警',
       usersOnline: '{total} 个用户 · 在线 {online} 人 · 在线数 {sessions}',
@@ -176,8 +176,6 @@ window.__ModuleLoader__.load({
       onlineFilterEmpty: '当前没有在线用户。',
       onlineDetailHint: '点击查看在线明细',
       onlineBreakdown: 'VLESS : {vless}  ·  HY : {hy2}',
-      overviewUserCardsTitle: '用户在线与用量',
-      overviewUserCardsHint: '在线优先 · 点击在线数查看明细',
       cardOnline: '在线 {count}',
       cardMonthUsage: '本月用量',
       onlineDetailTitle: '在线明细：{name}',
@@ -478,7 +476,7 @@ window.__ModuleLoader__.load({
       globalWarn: 'Near quota',
       globalOver: 'Over quota',
       usedOfBudget: '{used} / {budget}',
-      usageMeta: 'Period {period} (UTC) · vnstat all outbound',
+      usageMeta: 'Period : {period} (UTC) · vnstat outbound',
       enforceHard: 'Hard limit',
       enforceWarn: 'Alert only',
       usersOnline: '{total} users · {online} online · online count {sessions}',
@@ -502,8 +500,6 @@ window.__ModuleLoader__.load({
       onlineFilterEmpty: 'No users are online.',
       onlineDetailHint: 'Click to view online details',
       onlineBreakdown: 'VLESS : {vless}  ·  HY : {hy2}',
-      overviewUserCardsTitle: 'Users online and usage',
-      overviewUserCardsHint: 'Online first · click the online count for details',
       cardOnline: 'Online {count}',
       cardMonthUsage: 'Monthly usage',
       onlineDetailTitle: 'Online details: {name}',
@@ -800,12 +796,10 @@ window.__ModuleLoader__.load({
         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
         gap: '6px 14px', alignItems: 'center', minWidth: 0,
       },
-      onlineUserGrid: {
-        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-        gap: '10px', minWidth: 0,
-      },
+      onlineUserGrid: { display: 'flex', gap: '12px', flexWrap: 'wrap', minWidth: 0 },
       onlineUserCard: {
-        display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0,
+        flex: '1 1 200px', minWidth: '170px', maxWidth: '100%',
+        display: 'flex', flexDirection: 'column', gap: '6px',
         padding: '10px 12px', border: `1px solid ${C.border}`, borderRadius: '8px',
         background: 'rgba(128,128,128,.03)', boxSizing: 'border-box',
       },
@@ -900,6 +894,7 @@ window.__ModuleLoader__.load({
       },
       modalTitle: { fontSize: '14px', fontWeight: 600, color: C.text, margin: 0, wordBreak: 'break-word' },
       modalBody: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 },
+      modalField: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 },
       modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' },
       confirmLine: { fontSize: '12px', lineHeight: 1.6, color: C.text, wordBreak: 'break-word', overflowWrap: 'anywhere' },
       linkBox: {
@@ -1366,7 +1361,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Modal({ t, title, onClose, children, zIndex }) {
+    function Modal({ t, title, onClose, children, zIndex, maxWidth }) {
       return h('div', {
         style: zIndex ? { ...S.overlay, zIndex } : S.overlay,
         role: 'dialog',
@@ -1375,7 +1370,7 @@ window.__ModuleLoader__.load({
           if (e.target === e.currentTarget && onClose) onClose()
         },
       },
-        h('div', { style: S.dialog },
+        h('div', { style: maxWidth ? { ...S.dialog, maxWidth } : S.dialog },
           h('div', { style: S.panelHeader },
             h('div', { style: { ...S.sectionTitle, wordBreak: 'break-word' } }, title),
           ),
@@ -1693,12 +1688,12 @@ window.__ModuleLoader__.load({
         onReview(payload, lines)
       }
 
-      return h(Modal, { t, title: t('addUser'), onClose },
+      return h(Modal, { t, title: t('addUser'), onClose, maxWidth: '340px' },
         h('form', {
           onSubmit: submit,
-          style: { display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 },
+          style: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 },
         },
-          h('label', { style: S.fieldWrapWide },
+          h('label', { style: S.modalField },
             h('span', { style: { ...S.small, marginTop: 0 } }, t('addNameLabel')),
             h('input', {
               type: 'text',
@@ -1713,42 +1708,44 @@ window.__ModuleLoader__.load({
               t('addNameHint', { owner: ownerName, general: generalName })),
             errors.name ? h('span', { style: { fontSize: '11px', color: C.error } }, errors.name) : null,
           ),
-          h('label', { style: { ...S.fieldWrap, flex: '0 1 160px' } },
-            h('span', { style: { ...S.small, marginTop: 0 } }, t('addQuotaLabel')),
-            h('input', {
-              type: 'number',
-              min: 1,
-              max: maxQuota,
-              step: 1,
-              value: quota,
-              style: { ...S.input, width: '130px' },
-              onChange: (e) => { setQuota(e.target.value); clearError('quota') },
-            }),
-            h('span', { style: { fontSize: '11px', color: C.secondary } },
-              t('addQuotaHint', { def: formatGb(defaultQuota), max: formatGb(maxQuota) })),
-            errors.quota ? h('span', { style: { fontSize: '11px', color: C.error } }, errors.quota) : null,
-          ),
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
-            h('span', { style: { ...S.small, marginTop: 0 } }, t('addProtocolsLabel')),
-            h('div', { style: S.checkRow },
-              h('label', { style: S.checkLabel },
-                h('input', {
-                  type: 'checkbox',
-                  checked: useVless,
-                  onChange: (e) => { setUseVless(e.target.checked); clearError('protocols') },
-                }),
-                t('protoVless'),
-              ),
-              h('label', { style: S.checkLabel },
-                h('input', {
-                  type: 'checkbox',
-                  checked: useHy2,
-                  onChange: (e) => { setUseHy2(e.target.checked); clearError('protocols') },
-                }),
-                t('protoHy2'),
-              ),
+          h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start', minWidth: 0 } },
+            h('label', { style: { ...S.modalField, flex: '0 1 140px', minWidth: '120px' } },
+              h('span', { style: { ...S.small, marginTop: 0 } }, t('addQuotaLabel')),
+              h('input', {
+                type: 'number',
+                min: 1,
+                max: maxQuota,
+                step: 1,
+                value: quota,
+                style: { ...S.input, width: '100%' },
+                onChange: (e) => { setQuota(e.target.value); clearError('quota') },
+              }),
+              h('span', { style: { fontSize: '11px', color: C.secondary } },
+                t('addQuotaHint', { def: formatGb(defaultQuota), max: formatGb(maxQuota) })),
+              errors.quota ? h('span', { style: { fontSize: '11px', color: C.error } }, errors.quota) : null,
             ),
-            errors.protocols ? h('span', { style: { fontSize: '11px', color: C.error } }, errors.protocols) : null,
+            h('div', { style: { ...S.modalField, flex: '1 1 130px', minWidth: 0 } },
+              h('span', { style: { ...S.small, marginTop: 0 } }, t('addProtocolsLabel')),
+              h('div', { style: S.checkRow },
+                h('label', { style: S.checkLabel },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: useVless,
+                    onChange: (e) => { setUseVless(e.target.checked); clearError('protocols') },
+                  }),
+                  t('protoVless'),
+                ),
+                h('label', { style: S.checkLabel },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: useHy2,
+                    onChange: (e) => { setUseHy2(e.target.checked); clearError('protocols') },
+                  }),
+                  t('protoHy2'),
+                ),
+              ),
+              errors.protocols ? h('span', { style: { fontSize: '11px', color: C.error } }, errors.protocols) : null,
+            ),
           ),
           useHy2 ? h('div', { style: { ...S.small, marginTop: 0 } }, t('hy2RestartWarn')) : null,
           h('div', { style: S.modalActions },
@@ -1784,14 +1781,15 @@ window.__ModuleLoader__.load({
         t,
         title: t('editUserTitle', { name: user.name }),
         onClose,
+        maxWidth: '340px',
       },
         h('form', {
           onSubmit: submit,
-          style: { display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 },
+          style: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 },
         },
           h('div', { style: { ...S.small, marginTop: 0 } },
             t('linksRole', { role: roleLabel(user.role, t) })),
-          h('label', { style: S.fieldWrapWide },
+          h('label', { style: S.modalField },
             h('span', { style: { ...S.small, marginTop: 0 } }, t('addQuotaLabel')),
             h('input', {
               type: 'number',
@@ -1800,7 +1798,7 @@ window.__ModuleLoader__.load({
               step: 1,
               value: draft,
               autoFocus: true,
-              style: { ...S.input, width: '140px' },
+              style: { ...S.input, width: '100%' },
               onChange: (e) => { setDraft(e.target.value); setError('') },
             }),
             h('span', { style: { fontSize: '11px', color: C.secondary } },
@@ -2301,6 +2299,11 @@ window.__ModuleLoader__.load({
       const budgetBytes = quota > 0 ? Math.round(quota * 1e9) : 0
       const gPct = outbound !== null && budgetBytes > 0
         ? Math.round((outbound * 1000) / budgetBytes) / 10 : null
+      const usageAmount = outbound === null
+        ? t('vnstatUnavailable')
+        : (quota > 0
+          ? t('usedOfBudget', { used: formatBytes(outbound), budget: formatQuotaGb(quota) })
+          : formatBytes(outbound))
       let barTone = C.accent
       if (gPct !== null && gPct >= 100) barTone = C.error
       else if (gPct !== null && gPct >= 80) barTone = C.warn
@@ -2334,14 +2337,7 @@ window.__ModuleLoader__.load({
             value: gPct === null ? '—' : formatPercent(gPct),
             pct: gPct,
             tone: barTone,
-            detail: outbound === null
-              ? t('vnstatUnavailable')
-              : (quota > 0
-                ? t('usedOfBudget', { used: formatBytes(outbound), budget: formatQuotaGb(quota) })
-                : formatBytes(outbound)),
-            lines: [
-              t('usageMeta', { period: data.period || '—' }),
-            ],
+            detail: `${usageAmount} · ${t('usageMeta', { period: data.period || '—' })}`,
           }),
           h(Card, {
             label: t('cardUsers'),
@@ -2350,19 +2346,13 @@ window.__ModuleLoader__.load({
           }),
         ),
         users.length > 0
-          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 } },
-            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
-              h('span', { style: S.subTitle }, t('overviewUserCardsTitle')),
-              h('span', { style: { ...S.small, marginTop: 0 } }, t('overviewUserCardsHint')),
-            ),
-            h('div', { style: S.onlineUserGrid },
-              orderedUsers.map((user) => h(OverviewUserCard, {
-                key: user.name || 'user',
-                t,
-                user,
-                onRequestOnline,
-              })),
-            ),
+          ? h('div', { style: S.onlineUserGrid },
+            orderedUsers.map((user) => h(OverviewUserCard, {
+              key: user.name || 'user',
+              t,
+              user,
+              onRequestOnline,
+            })),
           )
           : null,
       )
