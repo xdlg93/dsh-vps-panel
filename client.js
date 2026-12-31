@@ -155,7 +155,7 @@ window.__ModuleLoader__.load({
       usageMeta: '周期 : {period}（UTC） · vnstat 出站',
       enforceHard: '硬限制',
       enforceWarn: '仅告警',
-      usersOnline: '{total} 个用户 · 在线 {online} 人 · 在线数 {sessions}',
+      usersOnline: '{total} 个用户 · 在线用户 {online} · 在线数 {sessions}',
 
       usersTitle: '用户与配额',
       hy2RestartNote: '新增、删除、修改配额、启用/停用或重置用户会重启 Hysteria2（约 1 秒），期间所有 HY2 用户会短暂断流；VLESS 不受影响。',
@@ -479,7 +479,7 @@ window.__ModuleLoader__.load({
       usageMeta: 'Period : {period} (UTC) · vnstat outbound',
       enforceHard: 'Hard limit',
       enforceWarn: 'Alert only',
-      usersOnline: '{total} users · {online} online · online count {sessions}',
+      usersOnline: '{total} users · {online} online users · online count {sessions}',
 
       usersTitle: 'Users and quotas',
       hy2RestartNote: 'Adding, removing, changing quota, enabling/disabling, or resetting a user restarts Hysteria2 (about 1 second); all HY2 users briefly disconnect. VLESS is unaffected.',
@@ -954,11 +954,22 @@ window.__ModuleLoader__.load({
       const budgetGb = data && data.global && Number(data.global.budget_gb) > 0
         && Number.isFinite(Number(data.global.budget_gb)) ? Number(data.global.budget_gb)
         : (budget > 0 ? budget / 1e9 : 0)
+      const users = Array.isArray(data && data.users) ? data.users : []
+      let onlineUsers = 0
+      let onlineTotal = 0
+      for (const user of users) {
+        const count = onlineCount(user)
+        if (count > 0) onlineUsers += 1
+        onlineTotal += count
+      }
       return {
         outbound_bytes: outbound,
         budget_bytes: budget,
         budget_gb: budgetGb,
         period: (data && data.period) || '',
+        user_count: users.length,
+        online_users: onlineUsers,
+        online_count: onlineTotal,
       }
     }
 
@@ -1895,27 +1906,41 @@ window.__ModuleLoader__.load({
         const u = usages && usages[name] ? usages[name] : null
         const used = u && typeof u.outbound_bytes === 'number' && Number.isFinite(u.outbound_bytes)
           ? u.outbound_bytes : null
-        if (used === null) return { text: '—', title: t('vnstatUnavailable') }
         const host = rows.find((h) => h.name === name) || null
         const quota = host && Number(host.trafficQuotaGB) > 0 && Number.isFinite(Number(host.trafficQuotaGB))
           ? Number(host.trafficQuotaGB) : 0
-        let text = formatBytes(used)
-        if (quota > 0) {
-          const budgetBytes = Math.round(quota * 1e9)
-          const pct = Math.round((used * 1000) / budgetBytes) / 10
-          text = `${text} / ${formatQuotaGb(quota)} (${formatPercent(pct)})`
+        let text = '—'
+        let title = t('vnstatUnavailable')
+        if (used !== null) {
+          text = formatBytes(used)
+          if (quota > 0) {
+            const budgetBytes = Math.round(quota * 1e9)
+            const pct = Math.round((used * 1000) / budgetBytes) / 10
+            text = `${text} / ${formatQuotaGb(quota)} (${formatPercent(pct)})`
+          }
+          title = `${t('hostMonthUsage')} · vnstat · ${t('cardUsage')}`
         }
-        return { text, title: `${t('hostMonthUsage')} · vnstat · ${t('cardUsage')}` }
+        const usersText = u && typeof u.user_count === 'number'
+          ? t('usersOnline', {
+            total: u.user_count,
+            online: Number(u.online_users) || 0,
+            sessions: Number(u.online_count) || 0,
+          })
+          : '—'
+        return { text, title, usersText }
       }
+      const thCompact = { ...S.th, padding: '4px 6px' }
+      const tdCompact = { ...S.td, padding: '4px 6px' }
       return h(CollapsiblePanel, { id: 'hosts', title: t('hostOverview'), t },
         rows.length === 0
           ? h('div', { style: S.empty }, t('hostOverviewEmpty'))
-          : h('div', { style: S.tableWrap }, h('table', { style: S.table },
+          : h('div', { style: S.tableWrap }, h('table', { style: { ...S.table, minWidth: '600px' } },
             h('thead', null, h('tr', null,
-              h('th', { style: S.th }, t('hostOverviewColHost')),
-              h('th', { style: S.th }, t('hostStatus')),
-              h('th', { style: S.th }, t('hostMonthUsage')),
-              h('th', { style: { ...S.th, textAlign: 'center', width: '120px' } }, t('colActions')),
+              h('th', { style: thCompact }, t('hostOverviewColHost')),
+              h('th', { style: thCompact }, t('hostStatus')),
+              h('th', { style: thCompact }, t('hostMonthUsage')),
+              h('th', { style: thCompact }, t('cardUsers')),
+              h('th', { style: { ...thCompact, textAlign: 'center', width: '104px', boxSizing: 'border-box' } }, t('colActions')),
             )),
             h('tbody', null, rows.map((host) => {
               const down = host.status === 'down'
@@ -1928,8 +1953,8 @@ window.__ModuleLoader__.load({
                 },
                 onClick: () => onSelect(host.name),
               },
-                h('td', { style: { ...S.td, whiteSpace: 'nowrap', fontWeight: 500 } }, host.label || host.name),
-                h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                h('td', { style: { ...tdCompact, whiteSpace: 'nowrap', fontWeight: 500 } }, host.label || host.name),
+                h('td', { style: { ...tdCompact, whiteSpace: 'nowrap' } },
                   h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
                     h('span', {
                       style: {
@@ -1943,17 +1968,18 @@ window.__ModuleLoader__.load({
                       ? h('span', { style: S.small, title: host.error }, ` · ${String(host.error).slice(0, 40)}`)
                       : null,
                   )),
-                h('td', { style: { ...S.td, whiteSpace: 'nowrap' }, title: usage.title }, usage.text),
-                h('td', { style: { ...S.td, textAlign: 'center', whiteSpace: 'nowrap' } },
-                  h('span', { style: { display: 'inline-flex', gap: '4px', justifyContent: 'center' } },
+                h('td', { style: { ...tdCompact, whiteSpace: 'nowrap' }, title: usage.title }, usage.text),
+                h('td', { style: { ...tdCompact, whiteSpace: 'nowrap' } }, usage.usersText),
+                h('td', { style: { ...tdCompact, textAlign: 'center', whiteSpace: 'nowrap' } },
+                  h('span', { style: { display: 'inline-flex', gap: '3px', justifyContent: 'center' } },
                     h('button', {
                       type: 'button',
-                      style: { ...S.btn, padding: '2px 8px', fontSize: '12px' },
+                      style: { ...S.btn, padding: '2px 6px', fontSize: '12px' },
                       onClick: (e) => { e.stopPropagation(); onEdit(host) },
                     }, t('actEdit')),
                     h('button', {
                       type: 'button',
-                      style: { ...S.btn, padding: '2px 8px', fontSize: '12px' },
+                      style: { ...S.btn, padding: '2px 6px', fontSize: '12px' },
                       onClick: (e) => { e.stopPropagation(); onRequestRemove(host) },
                     }, t('actDelete')),
                   )),

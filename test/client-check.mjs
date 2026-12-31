@@ -253,7 +253,8 @@ const checks = [
     && /cardMonthUsage/.test(src) && /onRequestOnline/.test(src)
     && /onlineUserGrid: \{ display: 'flex', gap: '12px', flexWrap: 'wrap'/.test(src)
     && /onlineUserCard: \{[\s\S]{0,120}flex: '1 1 200px', minWidth: '170px'/.test(src)
-    && /在线 \{online\} 人 · 在线数 \{sessions\}/.test(zh.usersOnline || '')
+    && /用户 · 在线用户 \{online\} · 在线数 \{sessions\}/.test(zh.usersOnline || '')
+    && !/在线 \{online\} 人/.test(zh.usersOnline || '')
     && /rolePriority/.test(src) && /role === 'owner' \? 0 : .*role === 'general' \? 1 : 2/.test(src)
     && !/headerRight: gPct === null/.test(src)],
   ['AnyTLS 协议与链接可展示', /protoAnytls/.test(src) && /linkAnytls/.test(src)
@@ -261,7 +262,8 @@ const checks = [
   ['说明 owner 与 general 的区别', /usersRoleNote/.test(src)
     && /owner 是所有者账号/.test(zh.usersRoleNote || '')
     && /general 是通用共享账号/.test(zh.usersRoleNote || '')],
-  ['主机总览只显示主机名、状态、本月用量和操作', /function HostOverview[\s\S]*?hostMonthUsage[\s\S]*?function HostOnboarding/.test(src)
+  ['主机总览显示主机名、状态、本月用量、用户 / 在线和操作', /function HostOverview[\s\S]*?hostMonthUsage[\s\S]*?cardUsers[\s\S]*?function HostOnboarding/.test(src)
+    && /user_count/.test(src) && /online_users/.test(src) && /online_count/.test(src)
     && !/function HostOverview[\s\S]*?hostAddressLabel[\s\S]*?function HostOnboarding/.test(src)
     && !/function HostOverview[\s\S]*?hostUserShort[\s\S]*?function HostOnboarding/.test(src)
     && !/function HostOverview[\s\S]*?hostAuthColumn[\s\S]*?function HostOnboarding/.test(src)
