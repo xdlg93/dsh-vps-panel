@@ -8,6 +8,7 @@ import {
   normalizeNotifyState,
   hasNotifyTarget,
   formatBytes,
+  formatQuotaGb,
   formatPercent,
   localDay,
   emptyNotifyState,
@@ -94,6 +95,45 @@ test('formatBytes and formatPercent use binary units with short labels', () => {
   assert.equal(formatBytes(1.5 * TIB), '1.5 TB')
   assert.equal(formatPercent(82.44), '82.4%')
   assert.equal(formatPercent(null), '—')
+})
+
+test('global quota is rendered in decimal T in alerts and digests', () => {
+  assert.equal(formatQuotaGb(2000), '2T')
+  assert.equal(formatQuotaGb(1500), '1.5T')
+  assert.equal(formatQuotaGb(0), '—')
+
+  const digestSummary = makeSummary({ period: '2026-12', users: [makeUser('alice', 10, 100)] })
+  digestSummary.global.budget_bytes = 2000 * 1e9
+  digestSummary.global.budget_gb = 2000
+  digestSummary.global.used_bytes = 43.42 * GIB
+  digestSummary.global.percent = 2.3
+  digestSummary.global.enforce = false
+  const digestPlan = planNotifications(
+    digestSummary,
+    cfg({ user80: false, user100: false, global80: false, global100: false, daily: false, monthly: true }),
+    emptyNotifyState(),
+    now,
+  )
+  const digestText = buildNotificationMessage(digestPlan, digestSummary, now)
+  assert.match(digestText, /全局配额：2\.3%（43\.42 GB \/ 2T，仅告警）/)
+  assert.doesNotMatch(digestText, /1\.82\s*TB/i)
+
+  const alertSummary = makeSummary({ period: '2026-12', users: [makeUser('alice', 10, 100)] })
+  alertSummary.global.budget_bytes = 2000 * 1e9
+  alertSummary.global.budget_gb = 2000
+  alertSummary.global.used_bytes = 1700 * 1e9
+  alertSummary.global.percent = 85
+  alertSummary.global.enforce = false
+  const alertPlan = planNotifications(
+    alertSummary,
+    cfg({ user80: false, user100: false, global80: true, global100: false, daily: false, monthly: false }),
+    emptyNotifyState(),
+    now,
+  )
+  const alertText = buildNotificationMessage(alertPlan, alertSummary, now)
+  assert.match(alertText, /全局配额达到 80%/)
+  assert.match(alertText, /\/ 2T，仅告警/)
+  assert.doesNotMatch(alertText, /1\.82\s*TB/i)
 })
 
 test('planNotifications emits 80% and 100% thresholds once per period', () => {

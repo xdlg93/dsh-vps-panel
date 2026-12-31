@@ -27,7 +27,7 @@ ssh -i <keyPath> -o IdentitiesOnly=yes -p <port> -o BatchMode=yes -o ConnectTime
 
 - 读命令超时 20 秒；写命令超时 45 秒，不短于契约要求的 30 秒。
 - 主机列表来自 `hosts.json`；没有 `hosts.json` 时首次启动会从旧 `host.json` 或插件配置中的 `host/port/user/keyPath` 生成第一台主机。没有主机时调用 VPS 的路由返回 `409 host-not-configured`。
-- `summary.outbound_month_bytes` 来自 `vpn-agent summary` 的 vnstat 数据（优先 `vnstat.month_tx_bytes`，兼容 `vnstat.month.tx`、`outbound_month_bytes` 等字段）；缺失时为 `null`，界面显示“等待 vnstat 统计”。本月用量与全局配额的对比使用该出站值和当前主机的 `trafficQuotaGB`（十进制 GB，1T=1000GB），不使用按用户双向合计的 `total_bytes`，也不使用 agent 的 `global.budget_bytes`。
+- `summary.outbound_month_bytes` 来自 `vpn-agent summary` 的 vnstat 数据（优先 `vnstat.month_tx_bytes`，兼容 `vnstat.month.tx`、`outbound_month_bytes` 等字段）；缺失时为 `null`，界面显示“等待 vnstat 统计”。本月用量与全局配额的对比使用该出站值和当前主机的 `trafficQuotaGB`（十进制 GB，1T=1000GB），不使用按用户双向合计的 `total_bytes`，也不使用 agent 的 `global.budget_bytes`；`GET /summary` 返回的 `global` 字段同样会按当前主机配额覆盖为十进制预算、vnstat 出站用量和对应百分比，与界面及通知保持一致。
 - 每台主机有自己的 `AgentClient`、摘要缓存、`hostError` 和通知状态。按主机的路由通过 `?host=<主机名>` 选择运行时；未带参数时默认第一台主机，指定不存在的主机返回 `404 host-not-found`。
 - 认证方式为 `keyPath` 时直接 `ssh -i <expandHome(keyPath)>`；为 `credential` 时从该主机的 DSH 凭据记录（`dsh-vps-panel/h-...`，旧单主机迁移沿用 `dsh-vps-panel/host`）读取私钥，每次 SSH 调用写入 `0700` 临时目录下的 `0600` 文件，调用结束后删除。`hosts.json`、日志、审计和 API 响应都不包含私钥内容。
 - `POST /hosts/test` 与 `POST /hosts/add`、`POST /hosts/update` 通过临时 `AgentClient` 执行一次 `summary`，不写入连接状态、不共享摘要缓存。保存成功后更新对应主机的连接并清空该主机的摘要缓存。
@@ -69,7 +69,7 @@ ssh -i <keyPath> -o IdentitiesOnly=yes -p <port> -o BatchMode=yes -o ConnectTime
 | `POST /hosts/remove` | 删除主机记录、对应凭据记录和 `hosts/<主机名>/` 数据目录。 |
 | `GET /summary?host=N` | 读取指定主机状态。`?fresh=1` 跳过该主机的摘要缓存。 |
 | `GET /users?host=N` | 从指定主机的摘要返回用户列表。 |
-| `GET /events?limit=N` | 读取最近事件，`N` 限制在 1 到 500，默认 100。 |
+| `GET /events?limit=N` | 读取最近事件，`N` 限制在 1 到 500，默认 100。后端会多取 1 条判断是否还有更多，只返回最多 `N` 条，并带 `has_more` 布尔值。 |
 | `GET /settings?host=N` | 返回插件兼容默认值、本地通知设置和该主机信息，不连接 VPS。 |
 | `GET /targets` | 列出 DSH-IM 机器人与推送目标。 |
 | `GET /users/:name/links` | 获取指定用户的 VLESS、Hysteria2 链接；owner 与 general 可返回 AnyTLS 链接。记录审计。 |
@@ -106,9 +106,9 @@ ssh -i <keyPath> -o IdentitiesOnly=yes -p <port> -o BatchMode=yes -o ConnectTime
   "total_bytes": 0,
   "outbound_month_bytes": 12345678,
   "global": {
-    "budget_bytes": 2147483648000,
+    "budget_bytes": 2000000000000,
     "budget_gb": 2000,
-    "used_bytes": 0,
+    "used_bytes": 12345678,
     "status": "ok",
     "enforce": false,
     "percent": 0
@@ -324,7 +324,7 @@ ssh -i <keyPath> -o IdentitiesOnly=yes -p <port> -o BatchMode=yes -o ConnectTime
 5. 组合为一条消息并通过 DSH-IM 发送。
 6. `sent` 和 `queued` 时写入 `deliveredState`；`failed` 和 `skipped` 时只写入 `baseState`，新阈值保留到下一轮重试。
 7. 编辑或删除主机时只重置该主机的 `hosts/<主机名>/notify-state.json`，不影响其他主机；`checkNotifications()` 在多主机时返回 `{ok, results:[{host, ...}]}`。
-8. 全局用量通知使用 `summary.outbound_month_bytes`（vnstat 全部出站）和该主机的 `trafficQuotaGB`；缺少 vnstat 数据时不触发全局阈值通知。
+8. 全局用量通知使用 `summary.outbound_month_bytes`（vnstat 全部出站）和该主机的 `trafficQuotaGB`；通知中的全局配额按十进制 GB/T 格式化（`trafficQuotaGB=2000` 显示为 `2T`），与实时概览保持一致；缺少 vnstat 数据时不触发全局阈值通知。
 
 阈值判定使用字节整数比较：
 
@@ -342,7 +342,8 @@ quota == 0 或 role == owner         -> 不通知
 - 实时概览（标题“实时概览”）的“本月用量 / 全局配额”使用 vnstat 全部出站与该主机的 `trafficQuotaGB` 对比；主机总览的本月用量列取各主机 `summary` 的同一口径。
 - 不再提供配额设置卡片：普通用户默认配额和最高配额由主机 `vpn-agent` 配置，插件只读取并在新增/编辑用户时校验；全局硬限制不再设置。
 - 全局流量配额（单位 T，默认 2T）移入添加/编辑主机表单，保存为 `hosts.json` 的 `trafficQuotaGB`；它只用于 vnstat 出站展示和全局用量通知，不参与 VPS agent 配额检查。
-- DSH-IM 通知目标、阈值、日报/月报和测试通知位于独立的“推送通知”折叠卡片（id `notify`）。
+- DSH-IM 通知目标、阈值、日报/月报和测试通知位于独立的“推送通知”折叠卡片（id `notify`）。推送目标与消息格式并排在同一行，阈值通知与用量简报位于下一行；两行共用等宽双列网格，左列左右边缘对齐、右列左右边缘对齐，窄屏自动改为单列；保存/测试按钮与测试提示位于底部同一行。
+- 事件记录卡片标题说明为单行“最近 100 条操作与配额事件，查询更多事件：vpn-agent events --limit 500。”；卡片内不嵌套小卡片，也不再单独显示命令文本块或复制按钮。
 - 所有模态弹窗（添加用户、编辑用户、连接链接、确认框）使用与添加/编辑主机相同的标题栏、边框、字号、间距和按钮样式，只是以遮罩弹窗显示。
 - 初始加载主机概要期间，实时概览显示“加载中”，不再出现“VPS 概要不可用”设置警告；首次概要请求失败会自动重试一次，之后仍可手动刷新。
 

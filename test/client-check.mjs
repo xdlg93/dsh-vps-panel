@@ -119,9 +119,14 @@ const checks = [
   ['按 refresh_seconds 轮询并清理定时器', /refresh_seconds/.test(src) && /setInterval\(/.test(src) && /clearInterval\(/.test(src)],
   ['轮询请求不重叠', /summaryBusyRef/.test(src) && /summaryInFlightRef/.test(src)],
   ['事件按主机与 limit=100 读取', /hostPath\('\/events', hostName, \{ limit: 100 \}\)/.test(src)],
+  ['事件记录标题单行包含主机终端查询指令且无命令文本块和复制按钮', /最近 100 条操作与配额事件，查询更多事件：vpn-agent events --limit 500。/.test(zh.eventsNote || '')
+    && !/onCopyCommand/.test(src) && !/commandCopied/.test(src)
+    && !/eventsMoreHint/.test(src) && !/eventsQueryHint/.test(src)
+    && !/eventsQueryCommand/.test(src) && !/ssh -i/.test(src)],
   ['设置按主机读取且目标走本地接口', /apiFetch\(hostPath\('\/settings', hostName\)\)/.test(src)
     && /apiFetch\('\/targets'\)/.test(src)],
   ['读取设置不覆盖未保存通知草稿', /notifyDirtyRef/.test(src)],
+  ['新增用户与通知保存按钮使用紧凑主按钮', (src.match(/btnStyle\('smPrimary'/g) || []).length >= 2],
   ['所有写操作经过确认弹窗', (src.match(/requestConfirm\(\{/g) || []).length >= 6
     && /function ConfirmDialog/.test(src) && /const runConfirm = async/.test(src)],
   ['确认弹窗支持错误重试与提交中禁用', /confirmError/.test(src) && /error \? h\('div', \{ style: S\.errorNotice \}/.test(src)
@@ -236,12 +241,18 @@ const checks = [
     && /vnstatUnavailable/.test(src) && /vnstat 全部出站/.test(zh.usageMeta || '')
     && /hostPath\('\/summary', h\.name\)/.test(src)],
   ['全局配额按十进制 T 格式显示', /function formatQuotaGb/.test(src)
-    && /formatQuotaGb\(quota\)/.test(src) && /usedOfBudget/.test(src)],
+    && /formatQuotaGb\(quota\)/.test(src) && /usedOfBudget/.test(src)
+    && /budget \/ 1e9/.test(src) && !/formatQuotaBytes/.test(src)],
   ['全局流量配额已移到主机编辑表单', /hostTrafficQuotaLabel/.test(src) && /trafficQuotaT/.test(src)
     && /trafficQuotaGB/.test(src) && /全局流量配额（T）/.test(zh.hostTrafficQuotaLabel || '')
     && !/t\('agentBudgetHint'\)/.test(src)],
   ['概览标题为实时概览且无配额设置卡片', /overviewTitle: '实时概览'/.test(src)
     && !/function SettingsPanel/.test(src) && !/t\('settingsTitle'\)/.test(src)],
+  ['推送目标和阈值通知、消息格式和用量简报按双列对齐', /S\.notifyColumns/.test(src)
+    && /gridTemplateColumns: 'repeat\(auto-fit, minmax\(280px, 1fr\)\)'/.test(src)
+    && /S\.notifyTargetField/.test(src) && /S\.notifyFormatField/.test(src)
+    && /S\.notifyThresholdGrid/.test(src)
+    && (src.match(/style: S\.notifyColumns/g) || []).length >= 2],
   ['推送通知使用独立卡片', /function NotifyPanel/.test(src) && /id: 'notify'/.test(src)
     && /推送通知/.test(zh.notifySectionTitle || '') && !/function SettingsPanel/.test(src)],
   ['弹窗样式与主机表单一致', /dialog: \{[\s\S]{0,220}border: '1px solid var\(--dsw-alias-border-strong, #94a3b8\)'/.test(src)

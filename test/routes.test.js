@@ -57,6 +57,10 @@ class FakeAgent {
   constructor(summary = baseSummary()) {
     this.summary = structuredClone(summary)
     this.calls = []
+    this.events = [
+      { id: 9, ts: '2026-12-31T03:16:31+00:00', kind: 'add', name: 'alice', detail: 'quota=100', secret: 'SHOULD-DROP' },
+      { id: 8, ts: '2026-12-31T02:00:00+00:00', kind: 'quota', name: 'alice', detail: '80GB' },
+    ]
     this.enforceChanges = []
     this.connection = null
     this.connectionHistory = []
@@ -147,13 +151,10 @@ class FakeAgent {
     const find = (name) => s.users.find((u) => u.name === name)
 
     if (command === 'events') {
-      return {
-        ok: true,
-        events: [
-          { id: 9, ts: '2026-12-31T03:16:31+00:00', kind: 'add', name: 'alice', detail: 'quota=100', secret: 'SHOULD-DROP' },
-          { id: 8, ts: '2026-12-31T02:00:00+00:00', kind: 'quota', name: 'alice', detail: '80GB' },
-        ],
-      }
+      const limitIdx = args.indexOf('--limit')
+      const requested = limitIdx >= 0 ? Number(args[limitIdx + 1]) : 100
+      const limit = Number.isFinite(requested) && requested > 0 ? Math.floor(requested) : 100
+      return { ok: true, events: this.events.slice(0, limit) }
     }
     if (command === 'links') {
       const u = find(args[0])
@@ -356,6 +357,11 @@ test('read routes project summary, users, events, settings, targets, and links',
   assert.equal(sum.data.ok, true)
   assert.equal(sum.data.period, '2026-12')
   assert.equal(sum.data.outbound_month_bytes, 12 * GIB)
+  assert.equal(sum.data.global.budget_gb, 2000)
+  assert.equal(sum.data.global.budget_bytes, 2000 * 1e9)
+  assert.equal(sum.data.global.used_bytes, 12 * GIB)
+  assert.equal(sum.data.global.percent, 0.6)
+  assert.equal(sum.data.global.enforce, false)
   assert.equal(sum.data.refresh_seconds, 60)
   assert.equal(typeof sum.data.fetched_at, 'string')
   assert.equal(sum.data.users.find((u) => u.name === 'alice').used_bytes, 85 * GIB)
@@ -374,9 +380,10 @@ test('read routes project summary, users, events, settings, targets, and links',
   const events = await api(base, '/events?limit=2')
   assert.equal(events.status, 200)
   assert.equal(events.data.events.length, 2)
+  assert.equal(events.data.has_more, false)
   assert.equal(events.data.events[0].secret, undefined)
   assert.equal(agent.calls.find((c) => c.command === 'events').args[0], '--limit')
-  assert.equal(agent.calls.find((c) => c.command === 'events').args[1], '2')
+  assert.equal(agent.calls.find((c) => c.command === 'events').args[1], '3')
 
   const summaryCallsBeforeSettings = agent.calls.filter((c) => c.command === 'summary').length
   const settings = await api(base, '/settings')
@@ -665,6 +672,61 @@ test('settings routes persist local notify config and reject agent quota edits',
     assert.equal(r.status, 400, JSON.stringify(body))
   }
   assert.equal(agent.calls.filter((c) => c.command === 'set-settings').length, 0)
+})
+
+test('summary global quota follows the host decimal traffic quota', async (t) => {
+  const { agent, base } = await setup(t)
+  agent.summary.vnstat = { interface: 'eth0', month_tx_bytes: 500 * 1e9 }
+  agent.summary.global = { budget_bytes: 1800 * GIB, budget_gb: 1800, used_bytes: 0, status: 'ok', enforce: true }
+  agent.summary.settings.global_budget_gb = 1800
+
+  const before = await api(base, '/summary')
+  assert.equal(before.status, 200)
+  assert.equal(before.data.global.budget_gb, 2000)
+  assert.equal(before.data.global.budget_bytes, 2000 * 1e9)
+  assert.equal(before.data.global.used_bytes, 500 * 1e9)
+  assert.equal(before.data.global.percent, 25)
+  assert.equal(before.data.global.enforce, false)
+
+  const list = await api(base, '/hosts')
+  const host = list.data.hosts[0]
+  const updated = await api(base, '/hosts/update', {
+    method: 'POST',
+    body: {
+      name: host.name, label: host.label, host: host.host, port: host.port, user: host.user,
+      authType: host.authType, keyPath: host.keyPath, agentPath: host.agentPath,
+      trafficQuotaGB: 1000,
+    },
+  })
+  assert.equal(updated.status, 200)
+  const after = await api(base, '/summary')
+  assert.equal(after.status, 200)
+  assert.equal(after.data.global.budget_gb, 1000)
+  assert.equal(after.data.global.budget_bytes, 1000 * 1e9)
+  assert.equal(after.data.global.used_bytes, 500 * 1e9)
+  assert.equal(after.data.global.percent, 50)
+})
+
+test('events route reports overflow and returns only the requested number of events', async (t) => {
+  const { agent, base } = await setup(t)
+  agent.events = Array.from({ length: 101 }, (_, i) => ({
+    id: 101 - i,
+    ts: '2026-12-31T03:16:31+00:00',
+    kind: 'quota',
+    name: 'alice',
+    detail: `detail-${i}`,
+  }))
+  const more = await api(base, '/events?limit=100')
+  assert.equal(more.status, 200)
+  assert.equal(more.data.events.length, 100)
+  assert.equal(more.data.has_more, true)
+  assert.equal(agent.calls.at(-1).args[1], '101')
+
+  agent.events = agent.events.slice(0, 100)
+  const exact = await api(base, '/events?limit=100')
+  assert.equal(exact.status, 200)
+  assert.equal(exact.data.events.length, 100)
+  assert.equal(exact.data.has_more, false)
 })
 
 test('notify test uses current target, reports sent/queued/failed/skipped, and never blocks on SSH', async (t) => {

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.1
+
+### Added
+
+- Events API now returns `has_more` by probing one event beyond the requested
+  limit, while still returning at most the requested number of events.
+
+### Changed
+
+- Page header is flattened into one baseline-aligned row: the VPS panel title
+  is followed by host, period, update time and cache state.
+- The push notifications card uses a shared two-column grid: delivery target
+  and message format share a row, threshold alerts and usage digests share the
+  next row, and both columns align on their left and right edges. Narrow
+  screens fall back to one column.
+- Add-user, save-notifications and send-test buttons use compact button
+  styling; the notification actions and test hint share one footer row.
+- The events card note is a single line that includes the host-terminal query
+  command `vpn-agent events --limit 500`; the separate command block and copy
+  button are gone.
+- Global traffic quota is consistently decimal GB/T across the host form,
+  real-time overview, host overview, `GET /summary`, quota alerts and
+  daily/monthly digests. A 2000 GB quota renders as `2T` instead of binary
+  `1.82 TB`.
+
+### Fixed
+
+- Notification digests and global quota alerts no longer show binary TB values
+  for the configured decimal global quota.
+- Client quota fallbacks no longer convert global quota bytes with 1024-based
+  units.
+
 ## 0.1.0
 
 ### Added

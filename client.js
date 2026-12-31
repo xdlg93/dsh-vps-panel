@@ -301,7 +301,7 @@ window.__ModuleLoader__.load({
       testReason: '原因：{reason}',
 
       eventsTitle: '事件记录',
-      eventsNote: '最近 100 条操作与配额事件',
+      eventsNote: '最近 100 条操作与配额事件，查询更多事件：vpn-agent events --limit 500。',
       eventsEmpty: '暂无事件记录',
       colTime: '时间',
       colKind: '类型',
@@ -592,7 +592,7 @@ window.__ModuleLoader__.load({
       testReason: 'Reason: {reason}',
 
       eventsTitle: 'Events',
-      eventsNote: 'Latest 100 operations and quota events',
+      eventsNote: 'Latest 100 operations and quota events; query more events: vpn-agent events --limit 500.',
       eventsEmpty: 'No events yet',
       colTime: 'Time',
       colKind: 'Kind',
@@ -617,7 +617,7 @@ window.__ModuleLoader__.load({
         fontSize: '13px', color: C.text, boxSizing: 'border-box',
         width: '100%', maxWidth: '100%',
       },
-      header: { display: 'flex', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' },
+      header: { display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' },
       h1: { margin: 0, fontSize: '17px', fontWeight: 600, color: C.text },
       metaRow: { display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center' },
       sub: { fontSize: '12px', color: C.secondary },
@@ -694,6 +694,27 @@ window.__ModuleLoader__.load({
       fieldLabel: { fontSize: '12px', color: C.secondary },
       fieldWrap: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '0 1 140px', minWidth: '120px' },
       fieldWrapWide: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 160px', minWidth: 0 },
+      notifyColumns: {
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+        gap: '12px', alignItems: 'stretch', minWidth: 0,
+      },
+      notifyTargetField: {
+        display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0,
+      },
+      notifyFormatField: {
+        display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0,
+      },
+      notifyGroup: {
+        display: 'flex', flexDirection: 'column', gap: '6px',
+        minWidth: 0, padding: '10px 12px',
+        border: `1px solid ${C.border}`, borderRadius: '8px',
+        background: 'rgba(128,128,128,.04)', boxSizing: 'border-box',
+      },
+      notifyGroupTitle: { fontSize: '11px', fontWeight: 600, color: C.secondary, lineHeight: 1.4 },
+      notifyThresholdGrid: {
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+        gap: '6px 14px', alignItems: 'center', minWidth: 0,
+      },
       checkLabel: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer', minWidth: 0 },
       checkRow: { display: 'flex', gap: '8px 16px', flexWrap: 'wrap', alignItems: 'center' },
       badge: (color) => ({
@@ -799,7 +820,7 @@ window.__ModuleLoader__.load({
         && Number.isFinite(Number(data.global.budget_bytes)) ? Number(data.global.budget_bytes) : 0
       const budgetGb = data && data.global && Number(data.global.budget_gb) > 0
         && Number.isFinite(Number(data.global.budget_gb)) ? Number(data.global.budget_gb)
-        : (budget > 0 ? budget / (1024 ** 3) : 0)
+        : (budget > 0 ? budget / 1e9 : 0)
       return {
         outbound_bytes: outbound,
         budget_bytes: budget,
@@ -813,12 +834,6 @@ window.__ModuleLoader__.load({
       const n = Number(gb)
       if (!Number.isFinite(n) || n <= 0) return '—'
       return `${Number((n / 1000).toFixed(2))}T`
-    }
-
-    function formatQuotaBytes(bytes) {
-      const n = Number(bytes)
-      if (!Number.isFinite(n) || n <= 0) return '—'
-      return formatQuotaGb(n / (1024 ** 3))
     }
 
     function formatPercent(value) {
@@ -1992,7 +2007,7 @@ window.__ModuleLoader__.load({
 
       const addButton = h('button', {
         type: 'button',
-        style: btnStyle('primary', addDisabled),
+        style: btnStyle('smPrimary', addDisabled),
         disabled: addDisabled,
         onClick: onRequestAdd,
       }, t('addUser'))
@@ -2250,10 +2265,6 @@ window.__ModuleLoader__.load({
         targetOptions.push(h('option', { key: `t-${val}`, value: val }, `${displayName}${channel}${kind}`))
       }
 
-      const field = (label, control) => h('label', { style: S.fieldWrap },
-        h('span', { style: S.small, marginTop: 0 }, label),
-        control,
-      )
       const check = (label, checked, disabled, onChange) => h('label', {
         style: { ...S.checkLabel, opacity: disabled ? 0.6 : 1 },
       },
@@ -2302,12 +2313,12 @@ window.__ModuleLoader__.load({
             (checked) => setNotifyField('enabled', checked)),
         ),
 
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 } },
-          h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyTarget')),
-          showSelect
-            ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 } },
-              h('select', {
-                style: { ...S.select, flex: '1 1 220px', minWidth: 0, opacity: notifyDisabled ? 0.6 : 1 },
+        h('div', { style: S.notifyColumns },
+          h('div', { style: S.notifyTargetField },
+            h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyTarget')),
+            showSelect
+              ? h('select', {
+                style: { ...S.select, width: '100%', minWidth: 0, opacity: notifyDisabled ? 0.6 : 1 },
                 value: hasCurrent ? currentValue : '',
                 disabled: notifyDisabled,
                 onChange: (e) => {
@@ -2331,53 +2342,51 @@ window.__ModuleLoader__.load({
                   : null,
                 targetOptions,
                 h('option', { key: 'manual', value: '__manual__' }, t('manualTarget')),
-              ),
-            )
-            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 } },
-              h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
-                h('label', { style: S.fieldWrapWide },
-                  h('span', { style: { fontSize: '11px', color: C.secondary } }, t('botIdLabel')),
-                  h('input', {
-                    type: 'text',
-                    value: notifyDraft.botId || '',
-                    disabled: notifyDisabled,
-                    autoComplete: 'off',
-                    spellCheck: false,
-                    style: { ...S.input, width: '100%', opacity: notifyDisabled ? 0.6 : 1 },
-                    onChange: (e) => setTargetFields(e.target.value, notifyDraft.targetId || ''),
-                  }),
+              )
+              : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 } },
+                h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', minWidth: 0 } },
+                  h('label', { style: S.fieldWrapWide },
+                    h('span', { style: { fontSize: '11px', color: C.secondary } }, t('botIdLabel')),
+                    h('input', {
+                      type: 'text',
+                      value: notifyDraft.botId || '',
+                      disabled: notifyDisabled,
+                      autoComplete: 'off',
+                      spellCheck: false,
+                      style: { ...S.input, width: '100%', opacity: notifyDisabled ? 0.6 : 1 },
+                      onChange: (e) => setTargetFields(e.target.value, notifyDraft.targetId || ''),
+                    }),
+                  ),
+                  h('label', { style: S.fieldWrapWide },
+                    h('span', { style: { fontSize: '11px', color: C.secondary } }, t('targetIdLabel')),
+                    h('input', {
+                      type: 'text',
+                      value: notifyDraft.targetId || '',
+                      disabled: notifyDisabled,
+                      autoComplete: 'off',
+                      spellCheck: false,
+                      style: { ...S.input, width: '100%', opacity: notifyDisabled ? 0.6 : 1 },
+                      onChange: (e) => setTargetFields(notifyDraft.botId || '', e.target.value),
+                    }),
+                  ),
                 ),
-                h('label', { style: S.fieldWrapWide },
-                  h('span', { style: { fontSize: '11px', color: C.secondary } }, t('targetIdLabel')),
-                  h('input', {
-                    type: 'text',
-                    value: notifyDraft.targetId || '',
-                    disabled: notifyDisabled,
-                    autoComplete: 'off',
-                    spellCheck: false,
-                    style: { ...S.input, width: '100%', opacity: notifyDisabled ? 0.6 : 1 },
-                    onChange: (e) => setTargetFields(notifyDraft.botId || '', e.target.value),
-                  }),
-                ),
+                selectable
+                  ? h('div', null,
+                    h('button', {
+                      type: 'button',
+                      style: btnStyle('sm', notifyDisabled),
+                      disabled: notifyDisabled,
+                      onClick: () => setManualTarget(false),
+                    }, t('useTargetList')))
+                  : (notifyLoaded ? h('div', { style: { ...S.small, marginTop: 0 } }, t('targetsUnavailable')) : null),
               ),
-              selectable
-                ? h('div', null,
-                  h('button', {
-                    type: 'button',
-                    style: btnStyle('sm', notifyDisabled),
-                    disabled: notifyDisabled,
-                    onClick: () => setManualTarget(false),
-                  }, t('useTargetList')))
-                : (notifyLoaded ? h('div', { style: { ...S.small, marginTop: 0 } }, t('targetsUnavailable')) : null),
-            ),
-        ),
-
-        h('div', { style: S.row },
-          field(t('notifyFormat'),
+          ),
+          h('label', { style: S.notifyFormatField },
+            h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyFormat')),
             h('select', {
               value: notifyDraft.format,
               disabled: notifyDisabled,
-              style: { ...S.select, width: '120px', opacity: notifyDisabled ? 0.6 : 1 },
+              style: { ...S.select, width: '100%', minWidth: 0, opacity: notifyDisabled ? 0.6 : 1 },
               onChange: (e) => setNotifyField('format', e.target.value),
             },
               h('option', { key: 'plain', value: 'plain' }, t('formatPlain')),
@@ -2386,43 +2395,51 @@ window.__ModuleLoader__.load({
           ),
         ),
 
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
-          h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyThresholds')),
-          h('div', { style: S.checkRow },
-            check(t('notifyUser80'), notifyDraft.user80, notifyDisabled, (v) => setNotifyField('user80', v)),
-            check(t('notifyUser100'), notifyDraft.user100, notifyDisabled, (v) => setNotifyField('user100', v)),
-            check(t('notifyGlobal80'), notifyDraft.global80, notifyDisabled, (v) => setNotifyField('global80', v)),
-            check(t('notifyGlobal100'), notifyDraft.global100, notifyDisabled, (v) => setNotifyField('global100', v)),
+        h('div', { style: S.notifyColumns },
+          h('div', { style: S.notifyGroup },
+            h('span', { style: S.notifyGroupTitle }, t('notifyThresholds')),
+            h('div', { style: S.notifyThresholdGrid },
+              check(t('notifyUser80'), notifyDraft.user80, notifyDisabled, (v) => setNotifyField('user80', v)),
+              check(t('notifyUser100'), notifyDraft.user100, notifyDisabled, (v) => setNotifyField('user100', v)),
+              check(t('notifyGlobal80'), notifyDraft.global80, notifyDisabled, (v) => setNotifyField('global80', v)),
+              check(t('notifyGlobal100'), notifyDraft.global100, notifyDisabled, (v) => setNotifyField('global100', v)),
+            ),
+          ),
+          h('div', { style: S.notifyGroup },
+            h('span', { style: S.notifyGroupTitle }, t('notifyDigests')),
+            h('div', { style: S.checkRow },
+              check(t('notifyDaily'), notifyDraft.daily, notifyDisabled, (v) => setNotifyField('daily', v)),
+              check(t('notifyMonthly'), notifyDraft.monthly, notifyDisabled, (v) => setNotifyField('monthly', v)),
+            ),
+            h('span', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.45 } }, t('digestNote')),
           ),
         ),
 
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
-          h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyDigests')),
-          h('div', { style: S.checkRow },
-            check(t('notifyDaily'), notifyDraft.daily, notifyDisabled, (v) => setNotifyField('daily', v)),
-            check(t('notifyMonthly'), notifyDraft.monthly, notifyDisabled, (v) => setNotifyField('monthly', v)),
+        h('div', {
+          style: {
+            display: 'flex', gap: '8px 16px', flexWrap: 'wrap', alignItems: 'center',
+            justifyContent: 'space-between', minWidth: 0,
+          },
+        },
+          h('div', { style: S.btnRow },
+            h('button', {
+              type: 'button',
+              style: btnStyle('smPrimary', notifyDisabled),
+              disabled: notifyDisabled,
+              onClick: onSaveNotifyClick,
+            }, t('notifySave')),
+            h('button', {
+              type: 'button',
+              style: btnStyle('sm', testBusy || notifyDisabled),
+              disabled: testBusy || notifyDisabled,
+              onClick: onTestClick,
+            }, testBusy ? t('notifyTestBusy') : t('notifyTest')),
+            notifyStatus
+              ? h('span', { style: { ...S.small, marginTop: 0, color: C.success } }, notifyStatus)
+              : null,
           ),
-          h('span', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.45 } }, t('digestNote')),
+          h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyTestHint')),
         ),
-
-        h('div', { style: S.btnRow },
-          h('button', {
-            type: 'button',
-            style: btnStyle('primary', notifyDisabled),
-            disabled: notifyDisabled,
-            onClick: onSaveNotifyClick,
-          }, t('notifySave')),
-          h('button', {
-            type: 'button',
-            style: btnStyle('', testBusy || notifyDisabled),
-            disabled: testBusy || notifyDisabled,
-            onClick: onTestClick,
-          }, testBusy ? t('notifyTestBusy') : t('notifyTest')),
-          notifyStatus
-            ? h('span', { style: { ...S.small, marginTop: 0, color: C.success } }, notifyStatus)
-            : null,
-        ),
-        h('div', { style: { ...S.small, marginTop: 0 } }, t('notifyTestHint')),
         testResult
           ? (testResult.error
             ? h('div', { style: S.errorNotice }, testResult.error)
@@ -3147,27 +3164,19 @@ window.__ModuleLoader__.load({
 
       return h('div', { style: S.wrap },
         h('div', { style: S.header },
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 } },
-            h('div', { style: S.h1 }, t('title')),
-            h('div', { style: S.metaRow },
-              hostForHeader
-                ? h('span', { style: S.sub }, t('hostInfo', { host: hostForHeader }))
-                : h('span', { style: S.sub }, t('hostNotConfiguredShort')),
-              summary ? h('span', { style: S.sub }, t('periodInfo', { period: periodForHeader })) : null,
-              summary ? h('span', { style: S.sub }, t('updatedAt', { time: fetchedLabel })) : null,
-              cacheLabel ? h('span', { style: S.sub }, cacheLabel) : null,
-            ),
-          ),
-          h('div', {
-            style: { marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
-          },
-            h('button', {
-              type: 'button',
-              style: btnStyle('', refreshing),
-              disabled: refreshing,
-              onClick: onRefresh,
-            }, refreshing ? t('refreshing') : t('refresh')),
-          ),
+          h('div', { style: S.h1 }, t('title')),
+          hostForHeader
+            ? h('span', { style: S.sub }, t('hostInfo', { host: hostForHeader }))
+            : h('span', { style: S.sub }, t('hostNotConfiguredShort')),
+          summary ? h('span', { style: S.sub }, t('periodInfo', { period: periodForHeader })) : null,
+          summary ? h('span', { style: S.sub }, t('updatedAt', { time: fetchedLabel })) : null,
+          cacheLabel ? h('span', { style: S.sub }, cacheLabel) : null,
+          h('button', {
+            type: 'button',
+            style: { ...btnStyle('', refreshing), marginLeft: 'auto' },
+            disabled: refreshing,
+            onClick: onRefresh,
+          }, refreshing ? t('refreshing') : t('refresh')),
         ),
         ...banners,
         hosts.length > 0

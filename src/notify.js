@@ -180,7 +180,7 @@ export function planNotifications(summary, cfg, state, now = new Date()) {
         percent: userPercent(used, budget),
         used_bytes: used,
         budget_bytes: budget,
-        budget_gb: Number(summary?.global?.budget_gb) || budget / GIB,
+        budget_gb: Number(summary?.global?.budget_gb) || budget / 1e9,
         enforce: summary?.global?.enforce === true,
         status: typeof summary?.global?.status === 'string' ? summary.global.status : 'ok',
       }
@@ -233,6 +233,20 @@ export function formatBytes(value) {
   return '0 B'
 }
 
+/** Global quota is configured in decimal GB (1T = 1000GB); show it as T. */
+export function formatQuotaGb(gb) {
+  const n = Number(gb)
+  if (!Number.isFinite(n) || n <= 0) return '—'
+  return `${Number((n / 1000).toFixed(2))}T`
+}
+
+function globalQuotaLabel(global) {
+  const gb = Number(global?.budget_gb)
+  if (Number.isFinite(gb) && gb > 0) return formatQuotaGb(gb)
+  const bytes = Number(global?.budget_bytes)
+  return Number.isFinite(bytes) && bytes > 0 ? formatQuotaGb(bytes / 1e9) : '—'
+}
+
 export function formatPercent(value) {
   if (value === null || value === undefined || value === '') return '—'
   const n = Number(value)
@@ -264,7 +278,7 @@ function alertLines(plan) {
         : `全局配额达到 ${a.threshold}%`
       const enforce = a.enforce ? '硬限制已开启' : '仅告警'
       lines.push(`${icon} ${label}（当前 ${formatPercent(a.percent)}，`
-        + `${formatBytes(a.used_bytes)} / ${formatBytes(a.budget_bytes)}，${enforce}）`)
+        + `${formatBytes(a.used_bytes)} / ${globalQuotaLabel(a)}，${enforce}）`)
     }
   }
   return lines
@@ -281,7 +295,7 @@ function digestLines(summary) {
   if (services) lines.push(`服务：${services}`)
   const g = summary?.global
   if (g) {
-    lines.push(`全局配额：${formatPercent(g.percent)}（${formatBytes(g.used_bytes)} / ${formatBytes(g.budget_bytes)}，`
+    lines.push(`全局配额：${formatPercent(g.percent)}（${formatBytes(g.used_bytes)} / ${globalQuotaLabel(g)}，`
       + `${g.enforce ? '硬限制' : '仅告警'}）`)
   }
   const near = users

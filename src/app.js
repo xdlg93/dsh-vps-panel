@@ -931,7 +931,7 @@ export async function createApp({
           throw e
         }
         return json(res, 200, {
-          ...result.summary,
+          ...withHostQuota(rt, result.summary),
           fetched_at: result.fetched_at,
           cached: result.cached,
           refresh_seconds: cfg.refreshSeconds,
@@ -1001,10 +1001,14 @@ export async function createApp({
         if (method !== 'GET') return methodNotAllowed(res, ['GET'])
         const rt = resolveRuntime(url)
         const limit = normalizeLimit(url.searchParams.get('limit'), 100, 1, 500)
-        const raw = await rt.agent.run('events', ['--limit', String(limit)])
-        const data = normalizeEvents(raw, limit)
+        const probeLimit = Math.min(500, limit + 1)
+        const raw = await rt.agent.run('events', ['--limit', String(probeLimit)])
+        const data = normalizeEvents(raw, probeLimit)
+        const hasMore = data.events.length > limit
         return json(res, 200, {
           ...data,
+          events: data.events.slice(0, limit),
+          has_more: hasMore,
           host_name: rt.record.name,
           fetched_at: now().toISOString(),
         })
