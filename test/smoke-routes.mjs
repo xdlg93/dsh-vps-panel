@@ -2,7 +2,7 @@
 // fake host context, and exercise local-only endpoints over HTTP. No SSH call
 // is made because these endpoints do not touch the VPS.
 import { createServer } from 'node:http'
-import { mkdtemp, rm, mkdir, symlink } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, symlink, readFile } from 'node:fs/promises'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -55,9 +55,22 @@ try {
   if (mod.name !== 'dsh-vps-panel') throw new Error(`unexpected name: ${mod.name}`)
   if (!Array.isArray(mod.inject) || !mod.inject.includes('webServer')) throw new Error('inject must include webServer')
   if (!mod.Config) throw new Error('Config schema is missing')
+  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+  if (manifest.engines?.dsh !== '>=0.2.1-rc.1 <0.5.0') {
+    throw new Error(`unexpected dsh engine range: ${manifest.engines?.dsh}`)
+  }
 
   tempDir = await mkdtemp(join(tmpdir(), 'dsh-vps-panel-smoke-'))
   const routes = []
+  const connection = {
+    admit(req) {
+      const flag = req.headers['x-test-auth']
+      if (flag === 'deny') return { rejection: 401 }
+      if (flag === 'forbidden') return { rejection: 403 }
+      if (flag === 'unavailable') return { rejection: 503 }
+      return { peer: { id: 'test-peer' } }
+    },
+  }
   const ctx = {
     effect(fn) {
       const dispose = fn()
@@ -70,7 +83,9 @@ try {
         return () => {}
       },
     },
-    get() { return null },
+    get(name) {
+      return name === 'connection' ? connection : null
+    },
   }
 
   // refreshSeconds is large so the background timer does not run during the test.
@@ -109,6 +124,12 @@ try {
       const r = await fetch(base + path, { method })
       const ok = r.status === want
       console.log(`${ok ? 'PASS' : 'FAIL'}  ${method} ${path} -> ${r.status}`)
+      if (!ok) failed += 1
+    }
+    for (const [flag, want] of [['deny', 401], ['forbidden', 403], ['unavailable', 503]]) {
+      const r = await fetch(`${base}/settings`, { headers: { 'x-test-auth': flag } })
+      const ok = r.status === want
+      console.log(`${ok ? 'PASS' : 'FAIL'}  handler auth ${flag} -> ${r.status}`)
       if (!ok) failed += 1
     }
     const settings = await fetch(`${base}/settings`).then((r) => r.json())

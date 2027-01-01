@@ -114,6 +114,8 @@ check('侧边栏图标为单个 currentColor SVG', iconTree?.type === 'svg'
   && iconJson.includes('currentColor') && !/iframe/.test(iconJson))
 
 const checks = [
+  ['中文侧边栏入口标题为 VPS，页面内标题仍为 VPS 面板', zh.nav === 'VPS' && zh.title === 'VPS 面板'
+    && en.nav === 'VPS' && en.title === 'VPS panel'],
   ['API 前缀正确', /const API = '\/api\/dsh-vps-panel'/.test(src)],
   ['summary 按主机查询且手动刷新带 fresh=1', /hostPath\('\/summary', hostName, fresh \? \{ fresh: 1 \} : \{\}\)/.test(src)],
   ['按 refresh_seconds 轮询并清理定时器', /refresh_seconds/.test(src) && /setInterval\(/.test(src) && /clearInterval\(/.test(src)],
@@ -241,7 +243,8 @@ const checks = [
     && /online_ips/.test(src) && /online_detail/.test(src) && /function OnlineDetailModal/.test(src)
     && /onlineVlessUnavailable/.test(src) && /onlineHy2Unavailable/.test(src)
     && /onlineHy2Incomplete/.test(src) && /available === true/.test(src) && /complete === true/.test(src)
-    && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineCell || '')
+    && /^\{count\}（VLESS : \{vless\}  ·  HY : \{hy2\}）$/.test(zh.onlineCell || '')
+    && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineDetailSummary || '')
     && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineBreakdown || '')
     && /VLESS : \{vless\}  ·  HY : \{hy2\}/.test(zh.onlineDetailSummary || '')],
   ['用户与配额卡片显示在线摘要和仅看在线筛选', /S\.usersOnlineSummary/.test(src)

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.4
+
+### Added
+
+- Host overview adds a `用户 / 在线` column after `本月用量`, showing per-host
+  user count, online users and online count from the host summary.
+- Added cross-version route authentication: DSH 0.2.3+ keeps native
+  `auth: 'required'`; DSH 0.2.1/0.2.2 (which ignore route auth and have no
+  `connection:authentication` service) enforce Host/Origin and browser-cookie
+  admission via `connection.admit(req)` inside the route handler.
+
+### Changed
+
+- `engines.dsh` widened to `>=0.2.1-rc.1 <0.5.0`.
+- Chinese sidebar plugin entry is now `VPS`; the in-panel page title remains
+  `VPS 面板`.
+- Online cells in the users table now display `2（VLESS : 1  ·  HY : 1）`
+  without the word `在线`; the fallback without breakdown displays only the
+  count.
+- Host overview columns use tighter cell padding and column widths while
+  keeping the original 12px font and single-line values; mobile horizontal
+  scrolling remains available.
+- The realtime overview `用户 / 在线` card description uses `在线用户` without
+  the unit `人`.
+
 ## 0.1.3
 
 ### Changed

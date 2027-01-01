@@ -125,14 +125,64 @@ export async function apply(ctx, config) {
     },
   })
 
+  function hasNativeRouteAuth() {
+    try {
+      return Boolean(ctx.get('connection:authentication'))
+    } catch {
+      return false
+    }
+  }
+
+  function authorizeRequest(req, res) {
+    // DSH 0.2.3+ enforces auth:'required' at the WebServer layer. DSH 0.2.1
+    // and 0.2.2 ignore the route's auth field and have no
+    // connection:authentication service, so enforce Connection's Host/Origin
+    // and browser-cookie admission in the handler for those versions.
+    if (hasNativeRouteAuth()) return true
+    let connection = null
+    try {
+      connection = ctx.get('connection') ?? null
+    } catch {
+      connection = null
+    }
+    if (!connection || typeof connection.admit !== 'function') {
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('authentication unavailable')
+      return false
+    }
+    let admission
+    try {
+      admission = connection.admit(req)
+    } catch {
+      admission = { rejection: 503 }
+    }
+    if (admission && typeof admission === 'object' && 'rejection' in admission) {
+      const status = Number(admission.rejection)
+      const code = status === 401 || status === 403 || status === 503 ? status : 401
+      res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end(code === 401 ? 'unauthorized' : code === 403 ? 'forbidden' : 'authentication unavailable')
+      return false
+    }
+    if (!admission || typeof admission !== 'object' || !admission.peer) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('unauthorized')
+      return false
+    }
+    return true
+  }
+
   ctx.effect(
     () => ctx.webServer.register({
       kind: 'prefix',
       path: ROUTE_PREFIX,
-      // Requires a live authenticated DSH peer. The route itself adds no port
-      // and is only reachable through the DSH Web server.
+      // DSH 0.2.3+ enforces this at the WebServer layer; older hosts such as
+      // 0.2.1-rc.1 ignore auth, so authorizeRequest() enforces the same
+      // Connection Host/Origin + browser-cookie admission inside the handler.
       auth: 'required',
-      handler: (req, res) => app.handle(req, res),
+      handler: (req, res) => {
+        if (!authorizeRequest(req, res)) return
+        return app.handle(req, res)
+      },
     }),
     'dsh-vps-panel: api',
   )

@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
-      nav: 'VPS 面板',
+      nav: 'VPS',
       title: 'VPS 面板',
       loading: '加载中…',
       refreshing: '刷新中…',
@@ -166,8 +166,8 @@ window.__ModuleLoader__.load({
       colQuota: '配额',
       colOnline: '在线数',
       onlineOffline: '离线',
-      onlineCell: '{count} 在线（VLESS : {vless}  ·  HY : {hy2}）',
-      onlineCellNoBreakdown: '{count} 在线',
+      onlineCell: '{count}（VLESS : {vless}  ·  HY : {hy2}）',
+      onlineCellNoBreakdown: '{count}',
       onlineUsersLabel: '在线用户',
       onlineCountLabel: '在线数',
       offlineUsersLabel: '离线',
@@ -490,8 +490,8 @@ window.__ModuleLoader__.load({
       colQuota: 'Quota',
       colOnline: 'Online count',
       onlineOffline: 'Offline',
-      onlineCell: '{count} online (VLESS : {vless}  ·  HY : {hy2})',
-      onlineCellNoBreakdown: '{count} online',
+      onlineCell: '{count} (VLESS : {vless}  ·  HY : {hy2})',
+      onlineCellNoBreakdown: '{count}',
       onlineUsersLabel: 'Online users',
       onlineCountLabel: 'Online count',
       offlineUsersLabel: 'Offline',
