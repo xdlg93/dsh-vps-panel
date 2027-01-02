@@ -17,9 +17,9 @@
 
 ### Changed
 
-- Updated the SSH key setup instructions to
-  `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -C "vps"` and kept
-  `ssh-copy-id` as the next step.
+- Updated the SSH key setup instructions to pass `-C "vps"` as the key comment
+  and rely on the interactive passphrase prompt instead of an empty `-N`
+  argument; the `ssh-copy-id` step is unchanged.
 
 ## 0.1.5
 
