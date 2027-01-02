@@ -40,7 +40,7 @@
 2. 在运行 DSH 的机器生成 SSH 密钥（已有可跳过），并把公钥加入 VPS：
 
    ```sh
-   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -N ""
+   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -C "vps"
    ssh-copy-id -i ~/.ssh/id_ed25519_vps.pub root@VPS_ADDRESS
    ```
 

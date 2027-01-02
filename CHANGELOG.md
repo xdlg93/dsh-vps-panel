@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.6
+
+### Fixed
+
+- Fixed the SSH authentication dropdown losing its border after changing
+  options while focused. All panel dropdowns now use a custom control built
+  from ordinary elements instead of a native `<select>`, so borders and arrows
+  remain visible while focused, opened, or after a selection; the control
+  supports keyboard navigation, Escape and outside-click dismissal.
+- Fixed host form fields shifting when switching SSH authentication modes. The
+  second field row uses a fixed four-column grid (two columns below 980px);
+  the vpn-agent path spans two columns in pasted-key mode.
+- Fixed ghost double edges on plugin cards under DSH 0.2.1 desktop by pinning
+  plugin-scoped `corner-shape: round`.
+
+### Changed
+
+- Updated the SSH key setup instructions to
+  `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -C "vps"` and kept
+  `ssh-copy-id` as the next step.
+
 ## 0.1.5
 
 ### Added

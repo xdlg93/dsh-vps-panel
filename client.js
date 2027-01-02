@@ -14,6 +14,12 @@ window.__ModuleLoader__.load({
     const USERNAME_RE = /^[a-z][a-z0-9_-]{1,31}$/
     const GENERAL_MAX_QUOTA_GB = 1024
     const SPEED_POLL_MS = 4000
+    // DSH 0.2.1 desktop (Electron 44 / Chromium 152) applies a global
+    // superellipse corner-shape; the plugin's bordered cards can pick up a
+    // ghost double edge there. Keep our own surfaces on standard round corners.
+    const ROUND_CORNER_CSS = '[data-dsh-vps-panel], [data-dsh-vps-panel] *, [data-dsh-vps-panel] *::before, [data-dsh-vps-panel] *::after { corner-shape: round; }'
+    const HOST_FIELDS_CSS = '[data-dsh-vps-panel] .dsh-vps-host-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); } @media (max-width: 980px) { [data-dsh-vps-panel] .dsh-vps-host-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }'
+    const SELECT_FOCUS_CSS = '[data-dsh-vps-panel] .dsh-vps-select-wrap:focus-within, [data-dsh-vps-panel] .dsh-vps-select-wrap[data-open="true"] { border-color: var(--dsw-alias-state-business-primary, #4a7dff) !important; }'
 
     // In-memory cache survives DSH panel unmount/remount, so re-entering the
     // plugin renders the last data immediately while a background refresh runs.
@@ -892,11 +898,37 @@ window.__ModuleLoader__.load({
         border: `1px solid ${C.borderStrong}`, background: 'transparent', color: 'inherit',
         fontFamily: 'inherit', boxSizing: 'border-box', maxWidth: '100%',
       },
-      select: {
-        padding: '5px 8px', borderRadius: '7px', fontSize: '12px',
-        border: `1px solid ${C.borderStrong}`, background: 'transparent', color: 'inherit',
-        fontFamily: 'inherit', boxSizing: 'border-box', maxWidth: '100%',
+      selectWrap: {
+        position: 'relative', display: 'flex', alignItems: 'center',
+        width: '100%', minWidth: 0, maxWidth: '100%',
+        border: `1px solid ${C.borderStrong}`, borderRadius: '7px', background: 'transparent',
+        boxSizing: 'border-box',
+        backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23868a92' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")",
+        backgroundRepeat: 'no-repeat',
+        backgroundPosition: 'right 8px center',
+        backgroundSize: '10px 6px',
       },
+      select: {
+        display: 'flex', alignItems: 'center', flex: '1 1 auto', width: '100%', minWidth: 0,
+        padding: '3px 26px 3px 8px', fontSize: '12px', lineHeight: '14px',
+        border: 'none', borderRadius: 'inherit', background: 'transparent', color: 'inherit',
+        fontFamily: 'inherit', boxSizing: 'border-box', maxWidth: '100%',
+        outline: 'none', userSelect: 'none', whiteSpace: 'nowrap',
+      },
+      selectMenu: {
+        position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 60,
+        display: 'flex', flexDirection: 'column', gap: '2px', padding: '4px',
+        background: C.modalBg, border: `1px solid ${C.border}`, borderRadius: '8px',
+        boxShadow: '0 8px 24px rgba(0,0,0,.18)', boxSizing: 'border-box', minWidth: 0,
+        maxHeight: '220px', overflowY: 'auto',
+      },
+      selectOption: {
+        display: 'flex', alignItems: 'center', width: '100%', minWidth: 0,
+        padding: '5px 8px', borderRadius: '5px', fontSize: '12px', lineHeight: '16px',
+        color: C.text, background: 'transparent', cursor: 'pointer', textAlign: 'left',
+        whiteSpace: 'normal', overflowWrap: 'anywhere', boxSizing: 'border-box',
+      },
+      selectOptionActive: { background: 'rgba(128,128,128,.14)' },
       fieldLabel: { fontSize: '12px', color: C.secondary },
       fieldWrap: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '0 1 140px', minWidth: '120px' },
       fieldWrapWide: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 160px', minWidth: 0 },
@@ -1057,6 +1089,163 @@ window.__ModuleLoader__.load({
       else if (kind === 'danger') base = { ...S.btn, ...S.btnDanger }
       else base = { ...S.btn }
       return disabled ? { ...base, ...S.btnDisabled } : base
+    }
+
+    /**
+     * Use an ordinary-element dropdown instead of a native <select>: WebKit can
+     * repaint a focused native select over its own border until it blurs, and
+     * our border has to stay visible while the option list is open or focused.
+     */
+    function selectControl(props, ...children) {
+      return h(SelectControl, { ...(props || {}), children })
+    }
+
+    function optionText(node) {
+      if (node === null || node === undefined || typeof node === 'boolean') return ''
+      if (Array.isArray(node)) return node.map(optionText).join('')
+      if (typeof node === 'string' || typeof node === 'number') return String(node)
+      if (node.props) return optionText(node.props.children)
+      return ''
+    }
+
+    function collectOptions(children, out = []) {
+      for (const child of children) {
+        if (child === null || child === undefined || typeof child === 'boolean') continue
+        if (Array.isArray(child)) { collectOptions(child, out); continue }
+        if (typeof child !== 'object') continue
+        if (child.type === 'option') {
+          const p = child.props || {}
+          const value = p.value === undefined || p.value === null ? '' : String(p.value)
+          out.push({
+            value,
+            label: optionText(p.children) || value,
+            disabled: Boolean(p.disabled),
+          })
+          continue
+        }
+        if (child.props && child.props.children !== undefined) {
+          const nested = Array.isArray(child.props.children) ? child.props.children : [child.props.children]
+          collectOptions(nested, out)
+        }
+      }
+      return out
+    }
+
+    function SelectControl(props) {
+      const { style, value, disabled, onChange, children } = props || {}
+      const s = style || {}
+      const finalOpacity = s.opacity !== undefined ? s.opacity : (disabled === true ? 0.6 : 1)
+      const options = collectOptions(Array.isArray(children) ? children : [children])
+      const selectedIndex = options.findIndex((opt) => opt.value === String(value))
+      const selected = selectedIndex >= 0 ? options[selectedIndex] : options[0]
+      const [open, setOpen] = React.useState(false)
+      const [activeIndex, setActiveIndex] = React.useState(selectedIndex >= 0 ? selectedIndex : 0)
+      const rootRef = React.useRef(null)
+      const triggerRef = React.useRef(null)
+
+      React.useEffect(() => {
+        if (disabled) setOpen(false)
+      }, [disabled])
+
+      React.useEffect(() => {
+        if (!open) return undefined
+        const outside = (event) => {
+          if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          setOpen(false)
+          if (triggerRef.current && triggerRef.current.focus) triggerRef.current.focus()
+        }
+        document.addEventListener('pointerdown', outside, true)
+        document.addEventListener('focusin', outside)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('pointerdown', outside, true)
+          document.removeEventListener('focusin', outside)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [open])
+
+      const choose = (opt) => {
+        if (!opt || opt.disabled) return
+        setOpen(false)
+        if (typeof onChange === 'function') onChange({ target: { value: opt.value } })
+      }
+
+      const openMenu = () => {
+        if (disabled) return
+        setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0)
+        setOpen(true)
+      }
+
+      const onTriggerClick = () => {
+        if (disabled) return
+        if (open) setOpen(false)
+        else openMenu()
+      }
+
+      const onTriggerKeyDown = (event) => {
+        if (disabled) return
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          if (!open) { openMenu(); return }
+          const delta = event.key === 'ArrowDown' ? 1 : -1
+          setActiveIndex((index) => {
+            if (options.length === 0) return 0
+            return (index + delta + options.length) % options.length
+          })
+          return
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          if (open) choose(options[activeIndex])
+          else openMenu()
+          return
+        }
+        if (event.key === 'Tab') setOpen(false)
+      }
+
+      return h('div', {
+        ref: rootRef,
+        className: 'dsh-vps-select-wrap',
+        'data-dsh-vps-select': 'custom',
+        'data-open': open ? 'true' : 'false',
+        style: { ...S.selectWrap, opacity: finalOpacity },
+      },
+        h('div', {
+          ref: triggerRef,
+          role: 'button',
+          tabIndex: disabled ? -1 : 0,
+          'aria-haspopup': 'listbox',
+          'aria-expanded': open ? 'true' : 'false',
+          'aria-disabled': disabled ? 'true' : 'false',
+          className: 'dsh-vps-select-trigger',
+          style: { ...S.select, cursor: disabled ? 'default' : 'pointer' },
+          onClick: onTriggerClick,
+          onKeyDown: onTriggerKeyDown,
+        }, h('span', {
+          style: { display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+        }, selected ? selected.label : '')),
+        open ? h('div', {
+          role: 'listbox',
+          className: 'dsh-vps-select-menu',
+          style: S.selectMenu,
+        }, options.map((opt, index) => h('div', {
+          key: `${opt.value}:${index}`,
+          role: 'option',
+          'aria-selected': opt.value === String(value) ? 'true' : 'false',
+          'data-value': opt.value,
+          style: {
+            ...S.selectOption,
+            ...(index === activeIndex ? S.selectOptionActive : {}),
+            ...(opt.disabled ? { opacity: 0.5, cursor: 'default' } : {}),
+          },
+          onMouseEnter: () => { if (!opt.disabled) setActiveIndex(index) },
+          onMouseDown: (event) => { if (event && event.preventDefault) event.preventDefault() },
+          onClick: () => choose(opt),
+        }, opt.label))) : null,
+      )
     }
 
     // ------------------------------------------------------------------
@@ -2247,9 +2436,9 @@ window.__ModuleLoader__.load({
             error ? h('span', { style: { fontSize: '11px', color: C.error } }, error) : null,
           ),
           isOwner
-            ? h('label', { style: S.modalField },
+            ? h('div', { style: S.modalField },
               h('span', { style: { ...S.small, marginTop: 0 } }, t('editLimitLabel')),
-              h('select', {
+              selectControl({
                 style: { ...S.select, width: '100%' },
                 value: 'unlimited',
                 disabled: true,
@@ -2260,9 +2449,9 @@ window.__ModuleLoader__.load({
               h('span', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.5 } },
                 t('editLimitOwnerNote')),
             )
-            : h('label', { style: S.modalField },
+            : h('div', { style: S.modalField },
               h('span', { style: { ...S.small, marginTop: 0 } }, t('editLimitLabel')),
-              h('select', {
+              selectControl({
                 style: { ...S.select, width: '100%' },
                 value: limitMode,
                 onChange: (e) => {
@@ -2487,7 +2676,7 @@ window.__ModuleLoader__.load({
     }
 
     function HostOnboarding({ t, onAdd }) {
-      const generate = 'ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -N ""'
+      const generate = 'ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -C "vps"'
       const copy = 'ssh-copy-id -i ~/.ssh/id_ed25519_vps.pub root@VPS_ADDRESS'
       return h('div', { style: S.panel },
         h('div', { style: S.sectionTitle }, t('hostUnconfiguredTitle')),
@@ -2574,8 +2763,8 @@ window.__ModuleLoader__.load({
         return ''
       }
 
-      const inputField = (label, key, extra = {}) => h('label', {
-        style: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 160px', minWidth: 0 },
+      const inputField = (label, key, extra = {}, wrapStyle = {}) => h('label', {
+        style: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 160px', minWidth: 0, ...wrapStyle },
       },
         h('span', { style: { ...S.small, marginTop: 0 } }, label),
         h('input', {
@@ -2643,15 +2832,18 @@ window.__ModuleLoader__.load({
           inputField(t('hostPortLabel'), 'port', { type: 'number', min: 1, max: 65535 }),
           inputField(t('hostUserLabel'), 'user', { placeholder: 'root' }),
         ),
-        h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', minWidth: 0 } },
+        h('div', {
+          className: 'dsh-vps-host-fields',
+          style: { display: 'grid', gap: '10px', minWidth: 0 },
+        },
           inputField(t('hostTrafficQuotaLabel'), 'trafficQuotaT', {
             type: 'number', min: 0, max: 100, step: 0.1, placeholder: '2',
           }),
-          h('label', {
+          h('div', {
             style: { display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 160px', minWidth: 0 },
           },
             h('span', { style: { ...S.small, marginTop: 0 } }, t('hostAuthLabel')),
-            h('select', {
+            selectControl({
               style: { ...S.select, width: '100%' },
               value: form.authType,
               onChange: (e) => setField('authType', e.target.value),
@@ -2676,7 +2868,8 @@ window.__ModuleLoader__.load({
               }),
             )
             : null,
-          inputField(t('hostAgentLabel'), 'agentPath', { placeholder: '/usr/local/bin/vpn-agent' }),
+          inputField(t('hostAgentLabel'), 'agentPath', { placeholder: '/usr/local/bin/vpn-agent' },
+            form.authType === 'credential' ? { gridColumn: 'span 2' } : {}),
         ),
         h('div', { style: { ...S.small, marginTop: 0, lineHeight: 1.5 } }, t('hostTrafficQuotaHint')),
         form.authType === 'keyPath'
@@ -2706,7 +2899,7 @@ window.__ModuleLoader__.load({
             h('div', { style: { fontSize: '12px', lineHeight: 1.6 } }, t('hostSetupStep1')),
             h('div', { style: { fontSize: '12px', lineHeight: 1.6 } }, t('hostSetupStep2')),
             h('pre', { style: S.codeBlock },
-              `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -N ""\n`
+              `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_vps -C "vps"\n`
               + `ssh-copy-id -i ~/.ssh/id_ed25519_vps.pub ${form.user.trim() || 'root'}@${form.host.trim() || 'VPS_ADDRESS'}`),
             h('div', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.5 } },
               t('hostSetupStep2Hint')),
@@ -3528,7 +3721,7 @@ window.__ModuleLoader__.load({
           h('div', { style: S.notifyTargetField },
             h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyTarget')),
             showSelect
-              ? h('select', {
+              ? selectControl({
                 style: { ...S.select, width: '100%', minWidth: 0, opacity: notifyDisabled ? 0.6 : 1 },
                 value: hasCurrent ? currentValue : '',
                 disabled: notifyDisabled,
@@ -3592,9 +3785,9 @@ window.__ModuleLoader__.load({
                   : (notifyLoaded ? h('div', { style: { ...S.small, marginTop: 0 } }, t('targetsUnavailable')) : null),
               ),
           ),
-          h('label', { style: S.notifyFormatField },
+          h('div', { style: S.notifyFormatField },
             h('span', { style: { ...S.small, marginTop: 0 } }, t('notifyFormat')),
-            h('select', {
+            selectControl({
               value: notifyDraft.format,
               disabled: notifyDisabled,
               style: { ...S.select, width: '100%', minWidth: 0, opacity: notifyDisabled ? 0.6 : 1 },
@@ -4430,7 +4623,7 @@ window.__ModuleLoader__.load({
       }
 
       if (!hostsLoaded) {
-        return h('div', { style: S.wrap },
+        return h('div', { style: S.wrap, 'data-dsh-vps-panel': '' },
           h('div', { style: S.header }, h('div', { style: S.h1 }, t('title'))),
           h('div', { style: { ...S.small, marginTop: 0 } }, t('loading')),
         )
@@ -4559,7 +4752,7 @@ window.__ModuleLoader__.load({
         })
         : null
 
-      return h('div', { style: S.wrap },
+      return h('div', { style: S.wrap, 'data-dsh-vps-panel': '' },
         h('div', { style: S.header },
           h('div', { style: S.h1 }, t('title')),
           hostForHeader
@@ -4670,6 +4863,14 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register('vps-panel', { zh, en }), 'dsh-vps-panel: locale')
+        ctx.effect(() => {
+          if (typeof document === 'undefined' || !document.head) return () => {}
+          const style = document.createElement('style')
+          style.dataset.plugin = 'dsh-vps-panel'
+          style.textContent = `${ROUND_CORNER_CSS} ${HOST_FIELDS_CSS} ${SELECT_FOCUS_CSS}`
+          document.head.appendChild(style)
+          return () => { style.remove() }
+        }, 'dsh-vps-panel: round corner compatibility')
         const t = ctx.locale.bind('vps-panel')
 
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

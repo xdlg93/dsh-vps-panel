@@ -253,7 +253,38 @@ const checks = [
   ['移动端表格横向滚动', /overflowX: 'auto'/.test(src) && /minWidth: 0/.test(src) && /maxWidth: '100%'/.test(src)],
   ['模态框和确认框都不使用固定页面宽度', /maxWidth: '520px'/.test(src) && /maxWidth: '100%'/.test(src)],
   ['不读取宿主 DOM 或样式', !/querySelector/.test(src) && !/document\.body\.appendChild\(.*app/.test(src)],
+  ['圆角边框兼容：插件作用域固定 corner-shape: round',
+    /const ROUND_CORNER_CSS = '\[data-dsh-vps-panel\], \[data-dsh-vps-panel\] \*, \[data-dsh-vps-panel\] \*::before, \[data-dsh-vps-panel\] \*::after \{ corner-shape: round; \}'/.test(src)
+    && /style\.dataset\.plugin = 'dsh-vps-panel'/.test(src)
+    && /document\.createElement\('style'\)/.test(src)
+    && /document\.head\.appendChild\(style\)/.test(src)
+    && /style\.remove\(\)/.test(src)
+    && (src.match(/'data-dsh-vps-panel': ''/g) || []).length >= 2],
   ['不 require 宿主客户端包', !/require\(['"](?!react['"])/.test(src)],
+  ['主机认证方式切换保持下拉框宽度并统一自定义下拉外观',
+    /const HOST_FIELDS_CSS = '\[data-dsh-vps-panel\] \.dsh-vps-host-fields \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); \} @media \(max-width: 980px\)/.test(src)
+    && /className: 'dsh-vps-host-fields'/.test(src)
+    && /form\.authType === 'credential' \? \{ gridColumn: 'span 2' \} : \{\}/.test(src)
+    && /backgroundImage: "url\(\\"data:image\/svg\+xml/.test(src)
+    && /style\.textContent = `\$\{ROUND_CORNER_CSS\} \$\{HOST_FIELDS_CSS\} \$\{SELECT_FOCUS_CSS\}`/.test(src)],
+  ['下拉框不使用原生 select 而由普通元素绘制边框与选项',
+    /function selectControl\(props, \.\.\.children\)/.test(src)
+    && /function SelectControl\(props\)/.test(src)
+    && /className: 'dsh-vps-select-wrap'/.test(src)
+    && /'data-dsh-vps-select': 'custom'/.test(src)
+    && /role: 'button'/.test(src) && /role: 'listbox'/.test(src)
+    && /selectWrap: \{[\s\S]{0,260}border: `1px solid \$\{C\.borderStrong\}`/.test(src)
+    && /selectMenu: \{[\s\S]{0,260}background: C\.modalBg/.test(src)
+    && /SELECT_FOCUS_CSS = '\[data-dsh-vps-panel\] \.dsh-vps-select-wrap:focus-within, \[data-dsh-vps-panel\] \.dsh-vps-select-wrap\[data-open="true"\] \{ border-color:/.test(src)
+    && (src.match(/selectControl\(\{/g) || []).length === 5
+    && !/h\('select'/.test(src)],
+  ['主机说明使用新的密钥生成命令并保留 ssh-copy-id',
+    zh.hostSetupStep2 === '2. 在 DSH 主机生成 SSH 密钥，并把公钥加入 VPS：'
+    && (src.match(/ssh-keygen -t ed25519 -f ~\/\.ssh\/id_ed25519_vps -C "vps"/g) || []).length >= 2
+    && (src.match(/ssh-copy-id -i ~\/\.ssh\/id_ed25519_vps\.pub/g) || []).length >= 2
+    && !/ssh-keygen -t ed25519 -f ~\/\.ssh\/id_ed25519_vps -N ""/.test(src)
+    && !/Windows|USERPROFILE/.test(src)
+    && /root/.test(zh.hostSetupStep2Hint || '') && /root/.test(en.hostSetupStep2Hint || '')],
   ['主机添加流程含测试连接与明确步骤', /function HostForm/.test(src)
     && /apiFetch\('\/hosts\/test'/.test(src) && /\/hosts\/update/.test(src) && /\/hosts\/add/.test(src)
     && /hostUnconfiguredTitle/.test(src) && /hostKeySetupTitle/.test(src)
