@@ -13,6 +13,55 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const clientPath = join(root, 'client.js')
 const src = readFileSync(clientPath, 'utf8')
 
+function region(startMarker, endMarker) {
+  const start = src.indexOf(startMarker)
+  if (start < 0) return ''
+  const end = src.indexOf(endMarker, start + startMarker.length)
+  return end < 0 ? src.slice(start) : src.slice(start, end)
+}
+const downloadLimitInfoSrc = region('function downloadLimitInfo(', 'function userLiveSpeed(')
+const userLiveSpeedSrc = region('function userLiveSpeed(', 'function makeSpeedDraft(')
+const formatBpsSrc = region('function formatBps(', 'function speedLimitEnabled(')
+const onlineProtocolRateSrc = region('function onlineProtocolRate(', 'function makeSpeedDraft(')
+const onlineDetailModalSrc = region('function OnlineDetailModal(', 'function UserForm(')
+const usersTableHeadSrc = region("h('table', { style: { ...S.table, minWidth: '1600px' } },", "h('tbody', null, visibleUsers.map")
+const usersTableRowSrc = region("return h('tr', { key: user.name || role }", 'function SpeedLimitPanel(')
+const userEditFormSrc = region('function UserEditForm(', 'function HostSwitcher(')
+const requestQuotaSrc = region('const requestQuota = ', 'const requestToggle = ')
+const speedLimitPanelSrc = region('function SpeedLimitPanel(', 'function NotifyPanel(')
+const saveSpeedLimitSrc = region('const saveSpeedLimit = ', 'if (!hostsLoaded)')
+
+let onlineRate = null
+try {
+  const rateSandbox = {}
+  vm.runInNewContext(
+    `${formatBpsSrc}\n${onlineProtocolRateSrc}\nthis.onlineProtocolRate = onlineProtocolRate`,
+    rateSandbox,
+  )
+  onlineRate = rateSandbox.onlineProtocolRate
+} catch { /* reported by the helper checks below */ }
+const rateT = (key, vars) => {
+  if (key === 'speedUnavailable') return '采样不可用'
+  if (key === 'speedCell') return `↓ ${vars.down}  ↑ ${vars.up}`
+  return key
+}
+const sampleRateSpeed = (overrides = {}) => ({
+  available: true,
+  stale: false,
+  protocols: { vless: { available: true }, hysteria2: { available: true }, anytls: { available: false } },
+  users: {
+    alice: {
+      down_bps: 3000000,
+      up_bps: 2000,
+      vless_down_bps: 1000000,
+      vless_up_bps: 0,
+      hysteria2_down_bps: 2000000,
+      hysteria2_up_bps: 2000,
+    },
+  },
+  ...overrides,
+})
+
 let failed = 0
 function check(label, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${!ok && detail ? `  (${detail})` : ''}`)
@@ -167,7 +216,7 @@ const checks = [
     && /open\s*\?\s*h\('div', \{ style: \{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 \} \},\s*extra \?/.test(src)],
   ['用户表每行单行显示且按钮等宽', /S\.inlineCell/.test(src) && /S\.quotaBar/.test(src)
     && /flexWrap: 'nowrap'/.test(src) && /actionBtn: \{ minWidth: '76px'/.test(src)
-    && /minWidth: '1240px'/.test(src)],
+    && /minWidth: '1600px'/.test(src)],
   ['不再包含配额设置卡片', !/function SettingsPanel/.test(src) && !/t\('settingsTitle'\)/.test(src)
     && !/t\('agentDefaultQuota'\)/.test(src) && !/t\('agentGlobalBudget'\)/.test(src)
     && !/t\('enforceAction'\)/.test(src)],
@@ -298,6 +347,281 @@ const checks = [
     && /delete panelCache\.summaries\[name\]/.test(src)],
   ['概要加载中不显示不可用警告并支持自动重试', !/t\('agentNeedSummary'\)/.test(src)
     && /initialLoading \? t\('loading'\) : t\('summaryUnavailable'\)/.test(src) && /retryTimerRef/.test(src)],
+
+  // ---- Live rate + download speed limits ----
+  ['实时速率独立轮询间隔为 4 秒（3–5 秒区间）', (() => {
+    const m = src.match(/const SPEED_POLL_MS = (\d+)/)
+    return Boolean(m) && Number(m[1]) >= 3000 && Number(m[1]) <= 5000
+  })()],
+  ['实时速率轮询独立请求 /speed 且按主机隔离',
+    /apiFetch\(hostPath\('\/speed', hostName\)\)/.test(src)
+    && /hostPath\('\/speed', hostName\)/.test(src)],
+  ['实时速率轮询使用独立 busy/in-flight 防止重叠',
+    /const speedBusyRef = React\.useRef\(false\)/.test(src)
+    && /const speedInFlightRef = React\.useRef\(null\)/.test(src)
+    && /if \(speedBusyRef\.current\) \{/.test(src)
+    && /speedInFlightRef\.current = job/.test(src)],
+  ['实时速率轮询在主机切换或卸载时清理 interval', (() => {
+    const block = region('// Live rate has its own 4-second poll', 'const onRefresh = async')
+    return /loadSpeed\(host, \{ wait: true \}\)/.test(block) && /SPEED_POLL_MS/.test(block)
+      && /setInterval\(/.test(block) && /return \(\) => \{ clearInterval\(id\) \}/.test(block)
+  })()],
+  ['实时速率轮询不改变 summary 的 refresh_seconds 定时器',
+    /setInterval\(\(\) => \{ loadSummary\(hostRef\.current\) \}, refreshSec \* 1000\)/.test(src)
+    && /refreshSec \* 1000/.test(src) && !/SPEED_POLL_MS[\s\S]{0,80}loadSummary/.test(src)],
+  ['实时速率失败保留上次数据并显示错误', (() => {
+    const block = region('const loadSpeed = React.useCallback', 'const loadEvents = React.useCallback')
+    return /setSpeed\(d\)/.test(block) && /setSpeedError\(''\)/.test(block)
+      && /catch \(e\) \{[\s\S]{0,140}setSpeedError\(errMsg\(e\)\)/.test(block)
+      && !/catch \(e\) \{[\s\S]{0,140}setSpeed\(null\)/.test(block)
+  })()],
+  ['主机切换重置实时速率状态', (() => {
+    const block = region('React.useEffect(() => {\n        if (!hostsLoaded) return undefined', 'const hostNamesKey')
+    return /setSpeed\(null\)/.test(block) && /setSpeedError\(''\)/.test(block)
+  })()],
+  ['首屏回退 summary.speed 且轮询始终走 /speed',
+    /const liveSpeed = speed \|\| \(summary && summary\.speed\) \|\| null/.test(src)
+    && /const liveSpeed = speed \|\| \(data && data\.speed\) \|\| null/.test(src)
+    && /hostPath\('\/speed', hostName\)/.test(src)
+    && !/panelCache\.speed/.test(src) && !/localStorage\.(getItem|setItem)\([^)]*speed/i.test(src)],
+  ['手动刷新与限速保存后刷新实时速率',
+    /loadSpeed\(current, \{ wait: true \}\)/.test(src)
+    && /const saveSpeedLimit = async \(agent\) => \{[\s\S]{0,220}body: \{ agent \}[\s\S]{0,200}refreshAfterMutation\(hostName, \{ speed: true \}\)/.test(src)
+    && /refreshAfterMutation\(hostName, \{ speed: true \}\)/.test(requestQuotaSrc)
+    && /refreshAfterMutation\(hostName, \{ speed: true \}\)/.test(saveSpeedLimitSrc)],
+  ['实时概览显示 VLESS/Hysteria2 协议速度与合计',
+    /function formatBps/.test(src) && /t\('cardSpeed'\)/.test(src)
+    && /formatBps\(protoRaw\.down_bps\)/.test(src) && /formatBps\(protoRaw\.up_bps\)/.test(src)
+    && /protocolSpeedText\(protocols\.vless\)/.test(src)
+    && /protocolSpeedText\(protocols\.hysteria2\)/.test(src)
+    && /t\('speedTotal'\)/.test(src)],
+  ['AnyTLS 实时速率固定显示不统计',
+    zh.speedNotCounted === '不统计' && en.speedNotCounted === 'Not counted'
+    && /t\('protoAnytls'\)[\s\S]{0,300}t\('speedNotCounted'\)/.test(src)
+    && !/protocols\.anytls[\s\S]{0,120}formatBps/.test(src)],
+  ['实时速率显示采样不可用与数据过期状态',
+    zh.speedUnavailable === '采样不可用' && en.speedUnavailable === 'Sampling unavailable'
+    && zh.speedStale === '数据过期' && en.speedStale === 'Stale data'
+    && /speed\.available === false/.test(src) && /speed\.stale === true/.test(src)
+    && /speedStatusLines\.push\(t\('speedUnavailable'\)\)/.test(src)
+    && /speedStatusLines\.push\(t\('speedStale'\)\)/.test(src)],
+  ['限速设置卡片独立存在且不是 SettingsPanel',
+    /function SpeedLimitPanel/.test(src) && /id: 'speed'/.test(src)
+    && zh.speedSectionTitle === '限速设置' && en.speedSectionTitle === 'Speed limits'
+    && !/function SettingsPanel/.test(src) && !/t\('settingsTitle'\)/.test(src)],
+  ['限速设置卡片位于用户与配额之后、推送通知之前',
+    /function UsersPanel[\s\S]*?function SpeedLimitPanel[\s\S]*?function NotifyPanel/.test(src)
+    && /overviewSection,\s*usersSection,\s*speedLimitSection,\s*notifySection/.test(src)],
+  ['用户与限速卡片使用互不重复的兄弟 key，避免 React 协调重复插入',
+    /h\(UsersPanel, \{\s*key: `users:\$\{host\}`/.test(src)
+    && /h\(SpeedLimitPanel, \{\s*key: `speed:\$\{host\}`/.test(src)
+    && !/h\(UsersPanel,[\s\S]{0,80}key: host,/.test(src)
+    && !/h\(SpeedLimitPanel,[\s\S]{0,80}key: host,/.test(src)],
+  ['限速设置读取 summary.settings 并展示服务状态',
+    /const agentSettings = summary && summary\.settings/.test(src)
+    && /speed_limit_enabled/.test(src) && /summary\.speed_limit/.test(src)
+    && /t\('svcActive'\)/.test(src)
+    && /t\('speedServiceInactive', \{ status: service \|\| t\('svcUnknown'\) \}\)/.test(src)],
+  ['限速设置包含总开关、20/50/100 默认与范围校验',
+    /t\('speedEnabled'\)/.test(src)
+    && /defaultMbps: numText\(s\.default_download_limit_mbps, 20\)/.test(src)
+    && /generalMbps: numText\(s\.general_download_limit_mbps, 50\)/.test(src)
+    && /hy2Mbps: numText\(s\.hysteria2_download_limit_mbps, 100\)/.test(src)
+    && /typeof draft\.enabled !== 'boolean'/.test(src)
+    && /parseLimitInput\(draft\.defaultMbps, 1, 100, t\('errSpeedDefault'\)\)/.test(src)
+    && /parseLimitInput\(draft\.generalMbps, 1, 100, t\('errSpeedGeneral'\)\)/.test(src)
+    && /parseLimitInput\(draft\.hy2Mbps, 0, 1000, t\('errSpeedHy2'\)\)/.test(src)],
+  ['总开关关闭时明确显示限速已关闭',
+    zh.speedDisabledNotice === '限速已关闭（不限速）'
+    && en.speedDisabledNotice === 'Speed limits are off (unlimited)'
+    && /t\('speedDisabledNotice'\)/.test(src) && /draft\.enabled === false/.test(src)],
+  ['限速说明覆盖下载方向、VLESS 每用户共享、HY2 协议级含 owner、AnyTLS 与开关/生效',
+    ['speedNoteDownload', 'speedNoteVless', 'speedNoteHy2', 'speedNoteAnytls', 'speedNoteOff', 'speedNoteApply']
+      .every((key) => new RegExp(`t\\('${key}'\\)`).test(src))
+    && /只限下载/.test(zh.speedNoteDownload || '') && /上传不限/.test(zh.speedNoteDownload || '')
+    && /每用户/.test(zh.speedNoteVless || '') && /共享/.test(zh.speedNoteVless || '')
+    && /协议级共享/.test(zh.speedNoteHy2 || '') && /含 owner/.test(zh.speedNoteHy2 || '')
+    && /AnyTLS 不统计/.test(zh.speedNoteAnytls || '')
+    && /总开关关闭/.test(zh.speedNoteOff || '') && /均不限速/.test(zh.speedNoteOff || '')
+    && /约 2 秒生效/.test(zh.speedNoteApply || '') && /无需重启/.test(zh.speedNoteApply || '')],
+  ['限速设置保存经过确认弹窗并提交四项 agent 设置', saveSpeedLimitSrc.length > 0
+    && /body: \{ agent \}/.test(saveSpeedLimitSrc)
+    && /function speedChangeLines/.test(src)
+    && /requestConfirm\(\{[\s\S]{0,160}speedConfirmTitle/.test(speedLimitPanelSrc)
+    && /speed_limit_enabled: draft\.enabled === true/.test(speedLimitPanelSrc)
+    && /default_download_limit_mbps: defaultParsed\.value/.test(speedLimitPanelSrc)
+    && /general_download_limit_mbps: generalParsed\.value/.test(speedLimitPanelSrc)
+    && /hysteria2_download_limit_mbps: hy2Parsed\.value/.test(speedLimitPanelSrc)
+    && /speedLimitDirtyRef/.test(speedLimitPanelSrc) && /speedLimitSyncedRef/.test(speedLimitPanelSrc)
+    && /setStatus\(t\('saved'\)\)/.test(speedLimitPanelSrc)],
+  ['用户表新增限速与实时速率列',
+    /th\(t\('colLimit'\), 'limit'\)/.test(src) && /th\(t\('colLiveSpeed'\), 'liveSpeed'\)/.test(src)
+    && /minWidth: '1600px'/.test(src)
+    && /const limitInfo = downloadLimitInfo\(user, summary, t\)/.test(src)
+    && /const liveSpeedInfo = userLiveSpeed\(speed, user\.name, t\)/.test(src)],
+  ['用户表实时速率列移到本月用量列之前', (() => {
+    const headKeys = [...usersTableHeadSrc.matchAll(/th\(t\('([^']+)'\), '([^']+)'\)/g)]
+      .map((m) => m[2])
+    const expectedHead = [
+      'user', 'online', 'protocols', 'liveSpeed', 'usage', 'quota', 'limit', 'status', 'actions',
+    ]
+    const markers = [
+      "user.name || '—'",
+      'onlineCellLabel(user, t)',
+      "t('protoVless')",
+      'liveSpeedInfo.text',
+      'formatBytes(usedBytes)',
+      'usageDetail',
+      'quotaGbValue',
+      'limitInfo.valueText',
+      'statusText',
+      'style: S.rowActions',
+    ]
+    const positions = markers.map((marker) => usersTableRowSrc.indexOf(marker))
+    const rowOrdered = positions.every((pos, i) => pos >= 0 && (i === 0 || pos > positions[i - 1]))
+    const pos = (marker) => usersTableRowSrc.indexOf(marker)
+    return JSON.stringify(headKeys) === JSON.stringify(expectedHead)
+      && rowOrdered
+      && pos('onlineCellLabel(user, t)') < pos("t('protoVless')")
+      && pos("t('protoVless')") < pos('liveSpeedInfo.text')
+      && pos('liveSpeedInfo.text') < pos('formatBytes(usedBytes)')
+      && pos('formatBytes(usedBytes)') < pos('quotaGbValue')
+      && pos('quotaGbValue') < pos('limitInfo.valueText')
+  })()],
+  ['用户限速显示生效值与继承/覆盖/关闭/所有者来源',
+    /download_limit_override/.test(downloadLimitInfoSrc)
+    && /download_limit_mbps/.test(downloadLimitInfoSrc)
+    && /t\('speedSourceInherit'\)/.test(downloadLimitInfoSrc)
+    && /t\('speedSourceOverride'\)/.test(downloadLimitInfoSrc)
+    && /t\('speedSourceDisabled'\)/.test(downloadLimitInfoSrc)
+    && /t\('speedSourceOwner'\)/.test(downloadLimitInfoSrc)
+    && /t\('speedUnlimited'\)/.test(downloadLimitInfoSrc)
+    && /t\('mbpsValue', \{ n: Number\(effective\) \}\)/.test(downloadLimitInfoSrc)
+    && /if \(role === 'owner'\)/.test(downloadLimitInfoSrc)
+    && /valueText: t\('speedUnlimited'\), sourceText/.test(downloadLimitInfoSrc)],
+  ['用户实时速率取自 speed.users 并含分项提示与过期状态',
+    /function userLiveSpeed/.test(src) && /speed\.users/.test(src)
+    && /entry\.down_bps/.test(src) && /entry\.up_bps/.test(src)
+    && /speedBreakdown/.test(src) && /liveSpeedInfo\.stale/.test(src)
+    && /speedNotices\.push\(t\('speedStale'\)\)/.test(src)
+    && /speedNotices\.push\(t\('speedUnavailable'\)\)/.test(src)
+    && /speedStalePrefix/.test(src)],
+  ['编辑弹窗限速选项为恢复默认/不限/自定义并展示当前生效值',
+    /download_limit_override/.test(userEditFormSrc)
+    && /editLimitInheritOpt/.test(userEditFormSrc)
+    && /恢复默认/.test(zh.editLimitInheritOpt || '') && /Restore default/.test(en.editLimitInheritOpt || '')
+    && /editLimitUnlimitedOpt/.test(userEditFormSrc)
+    && /editLimitCustomOpt/.test(userEditFormSrc)
+    && /editLimitCurrent/.test(userEditFormSrc)
+    && /parseLimitInput\(customLimit, 1, 100, t\('errSpeedLimitRange'\)\)/.test(userEditFormSrc)
+    && /formatGb\(user\.quota_gb\)/.test(userEditFormSrc)
+    && /maxWidth: '340px'/.test(userEditFormSrc)
+    && /S\.modalField/.test(userEditFormSrc)
+    && !/S\.fieldWrapWide/.test(userEditFormSrc)],
+  ['编辑弹窗 owner 限速只读不限',
+    /const isOwner = user\.role === 'owner'/.test(userEditFormSrc)
+    && /editLimitOwnerNote/.test(userEditFormSrc)
+    && /disabled: true/.test(userEditFormSrc)
+    && /editLimitUnlimitedOpt/.test(userEditFormSrc)],
+  ['用户编辑顺序提交互斥 PATCH 并处理部分成功', (() => {
+    const q = requestQuotaSrc.indexOf('body: { quota_gb: quotaGb }')
+    const l = requestQuotaSrc.indexOf('body: { download_limit_mbps: downloadLimit }')
+    return q >= 0 && l > q && /quotaApplied = true/.test(requestQuotaSrc)
+      && /if \(quotaApplied\) \{[\s\S]{0,160}refreshAfterMutation\(hostName, \{ speed: true \}\)/.test(requestQuotaSrc)
+      && /confirmQuotaLine/.test(requestQuotaSrc) && /confirmLimitLine/.test(requestQuotaSrc)
+      && /if \(quotaGb !== null\) lines\.push\(t\('hy2RestartWarn'\)\)/.test(requestQuotaSrc)
+      && /confirmEditTitle/.test(requestQuotaSrc) && /confirmLimitTitle/.test(requestQuotaSrc)
+      && /await refreshAfterMutation\(hostName, \{ speed: true \}\)/.test(requestQuotaSrc)
+      && /closeEditor\(\)/.test(requestQuotaSrc)
+  })()],
+  ['事件 kind speed_limit 翻译为限速',
+    /case 'speed_limit': return t\('eventSpeedLimit'\)/.test(src)
+    && zh.eventSpeedLimit === '限速' && en.eventSpeedLimit === 'Speed limit'],
+  ['界面统一使用实时速率术语且源码与文案不再出现旧术语',
+    zh.cardSpeed === '实时速率' && zh.colLiveSpeed === '实时速率'
+    && en.cardSpeed === 'Live rate' && en.colLiveSpeed === 'Live rate'
+    && zh.speedStalePrefix === '实时速率刷新失败，继续显示上次数据：'
+    && en.speedStalePrefix === 'Live rate refresh failed; showing last data:'
+    && zh.speedLoading === '等待实时速率采样…'
+    && en.speedLoading === 'Waiting for live rate samples…'
+    && !src.includes('实时速度') && !/Live speed|live speed/.test(src)
+    && !/实时速度/.test(JSON.stringify(zh)) && !/Live speed|live speed/.test(JSON.stringify(en))],
+  ['在线明细弹窗接收实时速率与错误并由 Panel 传入', (() => {
+    const call = region('h(OnlineDetailModal, {', 'h(ConfirmDialog, {')
+    return /function OnlineDetailModal\(\{ t, user, speed, speedError, onClose \}\)/.test(src)
+      && /speed: liveSpeed/.test(call) && /speedError/.test(call)
+      && /user: onlineDetailUser/.test(call)
+      && /const liveSpeed = speed \|\| \(summary && summary\.speed\) \|\| null/.test(src)
+  })()],
+  ['在线明细速率 helper 集中处理可用性与缺失条目', (() => {
+    if (typeof onlineRate !== 'function') return false
+    const user = { name: 'alice' }
+    const missing = onlineRate(null, user, 'vless', rateT)
+    const unavailable = onlineRate(sampleRateSpeed({ available: false }), user, 'vless', rateT)
+    const protoUnavailable = onlineRate(sampleRateSpeed({
+      protocols: { vless: { available: false }, hysteria2: { available: true } },
+    }), user, 'vless', rateT)
+    const noEntry = onlineRate(sampleRateSpeed(), { name: 'bob' }, 'vless', rateT)
+    const stale = onlineRate(sampleRateSpeed({ stale: true }), user, 'vless', rateT)
+    return missing.kind === 'empty' && missing.text === '—'
+      && unavailable.kind === 'unavailable' && unavailable.text === '采样不可用'
+      && protoUnavailable.kind === 'unavailable' && protoUnavailable.text === '采样不可用'
+      && noEntry.kind === 'empty' && noEntry.text === '—'
+      && stale.kind === 'value' && stale.stale === true && stale.down === '1 Mbps'
+  })()],
+  ['在线明细速率 helper 按协议读取用户合计速率且不引用按 IP/实例字段', (() => {
+    if (typeof onlineRate !== 'function') return false
+    const user = { name: 'alice' }
+    const vless = onlineRate(sampleRateSpeed(), user, 'vless', rateT)
+    const hy2 = onlineRate(sampleRateSpeed(), user, 'hysteria2', rateT)
+    const anytls = onlineRate(sampleRateSpeed(), user, 'anytls', rateT)
+    const bpsKeys = [...onlineProtocolRateSrc.matchAll(/'([a-z0-9_]*bps[a-z0-9_]*)'/g)]
+      .map((m) => m[1]).sort()
+    return vless.kind === 'value' && vless.down === '1 Mbps' && vless.up === '0 bps'
+      && vless.text === '↓ 1 Mbps  ↑ 0 bps'
+      && hy2.kind === 'value' && hy2.down === '2 Mbps' && hy2.up === '2 Kbps'
+      && anytls.kind === 'empty' && anytls.text === '—'
+      && JSON.stringify(bpsKeys) === JSON.stringify([
+        'hysteria2_down_bps', 'hysteria2_up_bps', 'vless_down_bps', 'vless_up_bps',
+      ])
+      && /function onlineProtocolRate\(speed, user, protocol, t\)/.test(src)
+      && /speed\.available === false/.test(onlineProtocolRateSrc)
+      && /protoRaw\.available === false/.test(onlineProtocolRateSrc)
+      && /speed\.users/.test(onlineProtocolRateSrc)
+      && !/entry\.bps/.test(onlineProtocolRateSrc) && !/entry\.down_bps/.test(onlineProtocolRateSrc)
+      && !/entry\.up_bps/.test(onlineProtocolRateSrc)
+  })()],
+  ['在线明细 VLESS/HY2 表新增实时速率列并显示两行速率', (() => {
+    const modal = onlineDetailModalSrc
+    return (modal.match(/t\('onlineDetailRate'\)/g) || []).length === 2
+      && /const rateHint = t\('onlineDetailRateHint'\)/.test(modal)
+      && /onlineProtocolRate\(speed, user, 'vless', t\)/.test(modal)
+      && /onlineProtocolRate\(speed, user, 'hysteria2', t\)/.test(modal)
+      && /renderRateCell\(vlessRate\)/.test(modal) && /renderRateCell\(hy2Rate\)/.test(modal)
+      && /t\('speedDown', \{ rate: rate\.down \}\)/.test(modal)
+      && /t\('speedUp', \{ rate: rate\.up \}\)/.test(modal)
+      && /style: S\.onlineDetailRate/.test(modal)
+      && /onlineDetailRow: \{[\s\S]{0,180}gridTemplateColumns: 'minmax\(0, 1fr\) auto minmax\(96px, auto\)'/.test(src)
+  })()],
+  ['在线明细弹窗内展示实时速率过期与刷新失败提示', (() => {
+    const modal = onlineDetailModalSrc
+    return /if \(speed\.available === false\) rateNotices\.push\(t\('speedUnavailable'\)\)/.test(modal)
+      && /if \(speed\.stale === true\) rateNotices\.push\(t\('speedStale'\)\)/.test(modal)
+      && /if \(speedError\) rateNotices\.push/.test(modal)
+      && /speedStalePrefix'\)\} \$\{speedError\}/.test(modal)
+      && /rateNotices\.map\(\(line, i\) => h\('div', \{\s*key: `online-rate-notice-\$\{i\}`,\s*style: S\.warnNotice/.test(modal)
+  })()],
+  ['在线明细说明实时速率按协议合计且不按 IP 或实例拆分', (() => {
+    const zhNote = zh.onlineDetailNote || ''
+    const enNote = en.onlineDetailNote || ''
+    return /实时速率/.test(zhNote) && /协议.*合计速率/.test(zhNote)
+      && /不按 IP 或实例拆分/.test(zhNote) && /AnyTLS 不统计/.test(zhNote)
+      && /live rate column/i.test(enNote) && /per-user total/i.test(enNote)
+      && /not split by IP or instance/i.test(enNote) && /AnyTLS is not counted/i.test(enNote)
+      && zh.onlineDetailRate === '实时速率' && en.onlineDetailRate === 'Live rate'
+      && /不按 IP 或实例拆分/.test(zh.onlineDetailRateHint || '')
+      && /not split by IP or instance/i.test(en.onlineDetailRateHint || '')
+  })()],
 ]
 
 for (const [label, ok] of checks) check(label, ok)

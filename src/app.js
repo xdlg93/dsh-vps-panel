@@ -18,6 +18,10 @@ import {
   normalizeLimit,
   normalizeEvents,
   normalizeLinks,
+  normalizeSpeed,
+  normalizeAgentSettings,
+  buildSpeedSettingsArgs,
+  normalizeUserSpeedLimit,
 } from './agent.js'
 import { resolveConfig, agentDefaults } from './config.js'
 import {
@@ -49,6 +53,13 @@ import {
 } from './notify.js'
 
 export const ROUTE_PREFIX = '/api/dsh-vps-panel'
+
+const SPEED_SETTING_KEYS = new Set([
+  'speed_limit_enabled',
+  'default_download_limit_mbps',
+  'general_download_limit_mbps',
+  'hysteria2_download_limit_mbps',
+])
 
 export class HttpError extends Error {
   constructor(status, code, message) {
@@ -944,6 +955,18 @@ export async function createApp({
         })
       }
 
+      if (only === 'speed') {
+        if (method !== 'GET') return methodNotAllowed(res, ['GET'])
+        const rt = resolveRuntime(url)
+        // Always ask the agent directly; live speed must never reuse summary data.
+        const raw = await rt.agent.run('speed', [])
+        return json(res, 200, {
+          ...normalizeSpeed(raw),
+          host_name: rt.record.name,
+          fetched_at: now().toISOString(),
+        })
+      }
+
       if (only === 'users') {
         const rt = resolveRuntime(url)
         if (method === 'GET') {
@@ -1021,11 +1044,46 @@ export async function createApp({
         }
         if (method === 'POST') {
           const body = await readJsonBody(req)
-          if (body.agent !== undefined) {
-            throw new HttpError(400, 'invalid-input', '配额设置请在主机上配置，插件不再修改 VPS Agent 设置')
+          const hasAgent = body.agent !== undefined
+          const hasNotify = body.notify !== undefined
+          if (hasAgent && hasNotify) {
+            throw new HttpError(400, 'invalid-input', '一次只能保存一类设置（notify 或 agent）')
           }
-          if (body.notify === undefined) {
-            throw new HttpError(400, 'invalid-input', '需要 notify 设置')
+          if (!hasAgent && !hasNotify) {
+            throw new HttpError(400, 'invalid-input', '需要 notify 或 agent 设置')
+          }
+          if (hasAgent) {
+            const agentPatch = body.agent
+            if (!agentPatch || typeof agentPatch !== 'object' || Array.isArray(agentPatch)) {
+              throw new HttpError(400, 'invalid-input', 'agent 限速设置格式不正确')
+            }
+            const keys = Object.keys(agentPatch)
+            if (keys.length === 0) {
+              throw new HttpError(400, 'invalid-input', '没有可更新的限速设置项')
+            }
+            const rejected = keys.filter((key) => !SPEED_SETTING_KEYS.has(key))
+            if (rejected.length > 0) {
+              throw new HttpError(
+                400, 'invalid-input',
+                `不支持的设置项 ${rejected.join(', ')}：配额/全局设置请在主机上配置，插件只支持修改限速设置`,
+              )
+            }
+            const args = buildSpeedSettingsArgs(agentPatch)
+            const rt = resolveRuntime(url)
+            const data = await rt.agent.serialize(async () => {
+              try {
+                return await rt.agent.run('set-settings', args)
+              } finally {
+                if (typeof rt.agent.invalidateSummary === 'function') rt.agent.invalidateSummary()
+              }
+            })
+            await audit('update-settings', `${rt.record.name} agent=${keys.join(',')}`)
+            return json(res, 200, {
+              ...settingsPayload(rt),
+              settings: normalizeAgentSettings(data?.settings),
+              saved: { agent: true, notify: false },
+              hysteria_restart: false,
+            })
           }
           const notifyPatch = validateNotifyPatch(body.notify)
           const rt = resolveRuntime(url, { required: false, ready: false })
@@ -1090,17 +1148,37 @@ export async function createApp({
             const body = await readJsonBody(req)
             const hasQuota = body.quota_gb !== undefined
             const hasEnabled = body.enabled !== undefined
-            if (!hasQuota && !hasEnabled) {
-              throw new HttpError(400, 'invalid-input', '需要 quota_gb 或 enabled')
+            const hasSpeedLimit = body.download_limit_mbps !== undefined
+            const fieldCount = [hasQuota, hasEnabled, hasSpeedLimit].filter(Boolean).length
+            if (fieldCount === 0) {
+              throw new HttpError(400, 'invalid-input', '需要 quota_gb、enabled 或 download_limit_mbps')
             }
-            if (hasQuota && hasEnabled) {
-              // Two agent commands cannot be atomic. Require one change per request.
-              throw new HttpError(400, 'invalid-input', '一次只能修改配额或启停之一')
+            if (fieldCount > 1) {
+              // Separate agent commands cannot be atomic. Require one change per request.
+              throw new HttpError(400, 'invalid-input', '一次只能修改配额、启停或下载限速之一')
+            }
+            const owner = isOwnerName(name)
+            if (hasSpeedLimit) {
+              const override = normalizeUserSpeedLimit(body.download_limit_mbps, { owner })
+              const result = await rt.agent.serialize(async () => {
+                try {
+                  return await rt.agent.run(
+                    'set-speed-limit',
+                    [name, override === 'default' ? 'default' : String(override)],
+                  )
+                } finally {
+                  if (typeof rt.agent.invalidateSummary === 'function') rt.agent.invalidateSummary()
+                }
+              })
+              await audit('update-user', `${rt.record.name} ${name} download_limit_mbps`)
+              return json(res, 200, {
+                ok: true, name, changed: { download_limit_mbps: override },
+                hysteria_restart: false, result,
+              })
             }
             if (hasEnabled && typeof body.enabled !== 'boolean') {
               throw new HttpError(400, 'invalid-input', 'enabled 必须是布尔值')
             }
-            const owner = isOwnerName(name)
             if (hasEnabled && !body.enabled && owner) {
               throw new HttpError(400, 'invalid-input', `不能停用保留用户 ${name}`)
             }

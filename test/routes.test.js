@@ -23,11 +23,41 @@ function makeUser(name, usedGB, quotaGB, extra = {}) {
     protocols: extra.protocols || { vless: true, hysteria2: true },
     quota_bytes: quotaBytes,
     quota_gb: quotaGB,
+    download_limit_mbps: extra.download_limit_mbps ?? 0,
+    download_limit_override: extra.download_limit_override ?? null,
     uplink_bytes: Math.round(usedBytes / 2),
     downlink_bytes: usedBytes - Math.round(usedBytes / 2),
     used_bytes: usedBytes,
     percent: quotaBytes > 0 ? Math.round((usedBytes * 1000) / quotaBytes) / 10 : null,
     online: extra.online || 0,
+  }
+}
+
+function defaultSpeed() {
+  return {
+    ok: true,
+    available: true,
+    stale: false,
+    ts: '2027-01-02T14:20:00+00:00',
+    ts_epoch: 1798870800,
+    interval_seconds: 2.02,
+    sample_seconds: 2,
+    users: {
+      owner: {
+        down_bps: 0, up_bps: 0, vless_down_bps: 0, vless_up_bps: 0,
+        hysteria2_down_bps: 0, hysteria2_up_bps: 0,
+      },
+      general: {
+        down_bps: 300000, up_bps: 10000, vless_down_bps: 0, vless_up_bps: 0,
+        hysteria2_down_bps: 300000, hysteria2_up_bps: 10000,
+      },
+    },
+    protocols: {
+      vless: { down_bps: 0, up_bps: 0, available: true },
+      hysteria2: { down_bps: 300000, up_bps: 10000, available: true },
+      anytls: { down_bps: null, up_bps: null, available: false },
+    },
+    total: { down_bps: 300000, up_bps: 10000 },
   }
 }
 
@@ -44,7 +74,25 @@ function baseSummary() {
     total_bytes: 0,
     vnstat: { interface: 'eth0', month_tx_bytes: 12 * GIB },
     global: { budget_bytes: 2000 * GIB, budget_gb: 2000, used_bytes: 0, status: 'ok', enforce: false },
-    settings: { default_quota_gb: 100, max_quota_gb: 100, global_budget_gb: 2000, global_enforce: false },
+    settings: {
+      default_quota_gb: 100,
+      max_quota_gb: 100,
+      global_budget_gb: 2000,
+      global_enforce: false,
+      speed_limit_enabled: true,
+      default_download_limit_mbps: 20,
+      general_download_limit_mbps: 50,
+      hysteria2_download_limit_mbps: 100,
+    },
+    speed_limit: {
+      enabled: true,
+      owner_download_limit_mbps: 0,
+      default_download_limit_mbps: 20,
+      general_download_limit_mbps: 50,
+      hysteria2_download_limit_mbps: 100,
+      service: 'active',
+    },
+    speed: defaultSpeed(),
     users: [
       makeUser('owner', 0, 0, { role: 'owner', protocols: { vless: true, hysteria2: true, anytls: true } }),
       makeUser('general', 10, 100, { role: 'general', protocols: { vless: true, hysteria2: true, anytls: true } }),
@@ -65,6 +113,7 @@ class FakeAgent {
     this.connection = null
     this.connectionHistory = []
     this.testError = null
+    this.speed = structuredClone(this.summary.speed || defaultSpeed())
     this._tail = Promise.resolve()
     this._recompute()
   }
@@ -100,10 +149,16 @@ class FakeAgent {
 
   _recompute() {
     let total = 0
+    const settings = this.summary.settings
     for (const u of this.summary.users) {
       u.quota_bytes = u.quota_gb === 0 ? 0 : Math.round(u.quota_gb * GIB)
       u.used_bytes = u.uplink_bytes + u.downlink_bytes
       u.percent = u.quota_bytes > 0 ? Math.round((u.used_bytes * 1000) / u.quota_bytes) / 10 : null
+      if (u.download_limit_override === undefined) u.download_limit_override = null
+      if (u.role === 'owner') u.download_limit_mbps = 0
+      else if (u.download_limit_override !== null) u.download_limit_mbps = u.download_limit_override
+      else if (u.role === 'general') u.download_limit_mbps = settings.general_download_limit_mbps
+      else u.download_limit_mbps = settings.default_download_limit_mbps
       total += u.used_bytes
     }
     const g = this.summary.global
@@ -114,6 +169,14 @@ class FakeAgent {
     g.percent = g.budget_bytes > 0 ? Math.round((total * 1000) / g.budget_bytes) / 10 : null
     g.status = g.percent !== null && g.percent >= 100 ? 'over' : g.percent !== null && g.percent >= 80 ? 'warn' : 'ok'
     this.summary.total_bytes = total
+    this.summary.speed_limit = {
+      enabled: settings.speed_limit_enabled !== false,
+      owner_download_limit_mbps: 0,
+      default_download_limit_mbps: settings.default_download_limit_mbps,
+      general_download_limit_mbps: settings.general_download_limit_mbps,
+      hysteria2_download_limit_mbps: settings.hysteria2_download_limit_mbps,
+      service: 'active',
+    }
   }
 
   async getSummary({ fresh = false } = {}) {
@@ -150,6 +213,9 @@ class FakeAgent {
     const s = this.summary
     const find = (name) => s.users.find((u) => u.name === name)
 
+    if (command === 'speed') {
+      return { ...structuredClone(this.speed), ok: true }
+    }
     if (command === 'events') {
       const limitIdx = args.indexOf('--limit')
       const requested = limitIdx >= 0 ? Number(args[limitIdx + 1]) : 100
@@ -202,6 +268,32 @@ class FakeAgent {
       this._recompute()
       return { ok: true, name: u.name, quota_gb: gb }
     }
+    if (command === 'set-speed-limit') {
+      const u = find(args[0])
+      if (!u) throw new AgentError('agent-error', `no such user: ${args[0]}`)
+      const raw = args[1]
+      let override
+      if (raw === 'default') {
+        override = null
+      } else {
+        const n = Number(raw)
+        if (!Number.isInteger(n) || n < 0 || n > 100) {
+          throw new AgentError('agent-error', `invalid speed limit: ${raw}`)
+        }
+        if (u.role === 'owner' && n !== 0) {
+          throw new AgentError('agent-error', 'owner speed limit must be 0 or default')
+        }
+        override = n
+      }
+      u.download_limit_override = override
+      this._recompute()
+      return {
+        ok: true,
+        name: u.name,
+        download_limit_mbps: u.download_limit_mbps,
+        download_limit_override: u.download_limit_override,
+      }
+    }
     if (command === 'enable-user' || command === 'disable-user') {
       const u = find(args[0])
       if (!u) throw new AgentError('agent-error', `no such user: ${args[0]}`)
@@ -238,6 +330,10 @@ class FakeAgent {
         else if (flag === '--max-quota-gb') next.max_quota_gb = Number(value)
         else if (flag === '--global-budget-gb') next.global_budget_gb = Number(value)
         else if (flag === '--global-enforce') next.global_enforce = value === 'true'
+        else if (flag === '--speed-limit-enabled') next.speed_limit_enabled = value === 'true'
+        else if (flag === '--default-download-limit-mbps') next.default_download_limit_mbps = Number(value)
+        else if (flag === '--general-download-limit-mbps') next.general_download_limit_mbps = Number(value)
+        else if (flag === '--hysteria2-download-limit-mbps') next.hysteria2_download_limit_mbps = Number(value)
       }
       if (next.default_quota_gb > next.max_quota_gb) {
         throw new AgentError('agent-error', 'default_quota_gb cannot exceed max_quota_gb')
@@ -452,6 +548,72 @@ test('read routes project summary, users, events, settings, targets, and links',
   assert.equal(badJson.data.code, 'invalid-json')
 })
 
+test('GET /speed asks the agent directly without touching the summary cache', async (t) => {
+  const { agent, base } = await setup(t)
+  agent.calls.length = 0
+
+  const sum = await api(base, '/summary')
+  assert.equal(sum.status, 200)
+  assert.equal(agent.calls.filter((c) => c.command === 'summary').length, 1)
+
+  const speed = await api(base, '/speed')
+  assert.equal(speed.status, 200)
+  assert.equal(speed.data.ok, true)
+  assert.equal(speed.data.host_name, 'vps.test')
+  assert.equal(typeof speed.data.fetched_at, 'string')
+  assert.equal(speed.data.available, true)
+  assert.equal(speed.data.stale, false)
+  assert.equal(speed.data.ts, '2027-01-02T14:20:00+00:00')
+  assert.equal(speed.data.ts_epoch, 1798870800)
+  assert.equal(speed.data.interval_seconds, 2.02)
+  assert.equal(speed.data.sample_seconds, 2)
+  assert.deepEqual(speed.data.users.general, {
+    down_bps: 300000, up_bps: 10000, vless_down_bps: 0, vless_up_bps: 0,
+    hysteria2_down_bps: 300000, hysteria2_up_bps: 10000,
+  })
+  assert.deepEqual(speed.data.protocols.vless, { down_bps: 0, up_bps: 0, available: true })
+  assert.deepEqual(speed.data.protocols.hysteria2, { down_bps: 300000, up_bps: 10000, available: true })
+  assert.deepEqual(speed.data.protocols.anytls, { down_bps: null, up_bps: null, available: false })
+  assert.deepEqual(speed.data.total, { down_bps: 300000, up_bps: 10000 })
+  const speedCalls = agent.calls.filter((c) => c.command === 'speed')
+  assert.equal(speedCalls.length, 1)
+  assert.deepEqual(speedCalls[0].args, [])
+  assert.equal(agent.calls.filter((c) => c.command === 'summary').length, 1, 'GET /speed must not call summary')
+
+  // Live flags are preserved even when the sample is unavailable or stale.
+  agent.speed.stale = true
+  agent.speed.available = false
+  const stale = await api(base, '/speed')
+  assert.equal(stale.status, 200)
+  assert.equal(stale.data.available, false)
+  assert.equal(stale.data.stale, true)
+  assert.equal(stale.data.protocols.anytls.down_bps, null)
+  assert.equal(stale.data.protocols.anytls.available, false)
+  assert.equal(agent.calls.filter((c) => c.command === 'speed').length, 2, 'each poll reaches the agent')
+  assert.equal(agent.calls.filter((c) => c.command === 'summary').length, 1)
+
+  // Malformed samples are projected to safe values, keeping AnyTLS null.
+  agent.speed = {
+    ok: true,
+    available: true,
+    stale: false,
+    users: { owner: { down_bps: -5, up_bps: NaN, vless_down_bps: 'oops' } },
+    protocols: { vless: { down_bps: 1, up_bps: 2, available: true } },
+  }
+  const malformed = await api(base, '/speed')
+  assert.equal(malformed.status, 200)
+  assert.equal(malformed.data.users.owner.down_bps, 0)
+  assert.equal(malformed.data.users.owner.up_bps, 0)
+  assert.equal(malformed.data.users.owner.hysteria2_down_bps, 0)
+  assert.equal(malformed.data.protocols.vless.available, true)
+  assert.equal(malformed.data.protocols.hysteria2.available, false)
+  assert.equal(malformed.data.protocols.anytls.down_bps, null)
+
+  const wrong = await api(base, '/speed', { method: 'POST' })
+  assert.equal(wrong.status, 405)
+  assert.equal(wrong.headers.get('allow'), 'GET')
+})
+
 test('user write routes validate inputs, serialize agent commands, and audit without links', async (t) => {
   const { agent, dataDir, base } = await setup(t)
 
@@ -580,6 +742,105 @@ test('user write routes validate inputs, serialize agent commands, and audit wit
   assert.match(audit, /\tenforce\tvps.test/)
 })
 
+test('PATCH user download_limit_mbps sends set-speed-limit and reports no restart', async (t) => {
+  const { agent, dataDir, base } = await setup(t)
+
+  const invalidatesBefore = agent.calls.filter((c) => c.command === 'invalidate-summary').length
+  const alice10 = await api(base, '/users/alice', { method: 'PATCH', body: { download_limit_mbps: 10 } })
+  assert.equal(alice10.status, 200)
+  assert.equal(alice10.data.ok, true)
+  assert.equal(alice10.data.name, 'alice')
+  assert.deepEqual(alice10.data.changed, { download_limit_mbps: 10 })
+  assert.equal(alice10.data.hysteria_restart, false)
+  assert.equal(alice10.data.result.ok, true)
+  assert.equal(alice10.data.result.name, 'alice')
+  assert.equal(alice10.data.result.download_limit_mbps, 10)
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['alice', '10'])
+  assert.equal(
+    agent.calls.filter((c) => c.command === 'invalidate-summary').length,
+    invalidatesBefore + 1,
+    'speed-limit writes invalidate the summary cache',
+  )
+  const sum10 = await api(base, '/summary')
+  const alice10Row = sum10.data.users.find((u) => u.name === 'alice')
+  assert.equal(alice10Row.download_limit_mbps, 10)
+  assert.equal(alice10Row.download_limit_override, 10)
+
+  const alice50 = await api(base, '/users/alice', { method: 'PATCH', body: { download_limit_mbps: 50 } })
+  assert.equal(alice50.status, 200)
+  assert.deepEqual(alice50.data.changed, { download_limit_mbps: 50 })
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['alice', '50'])
+
+  const aliceDefault = await api(base, '/users/alice', { method: 'PATCH', body: { download_limit_mbps: 'default' } })
+  assert.equal(aliceDefault.status, 200)
+  assert.deepEqual(aliceDefault.data.changed, { download_limit_mbps: 'default' })
+  assert.equal(aliceDefault.data.hysteria_restart, false)
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['alice', 'default'])
+  const sumDefault = await api(base, '/summary')
+  const aliceDefaultRow = sumDefault.data.users.find((u) => u.name === 'alice')
+  assert.equal(aliceDefaultRow.download_limit_override, null)
+  assert.equal(aliceDefaultRow.download_limit_mbps, 20, 'inherits the agent default')
+
+  const aliceZero = await api(base, '/users/alice', { method: 'PATCH', body: { download_limit_mbps: 0 } })
+  assert.equal(aliceZero.status, 200)
+  assert.deepEqual(aliceZero.data.changed, { download_limit_mbps: 0 })
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['alice', '0'])
+  const sumZero = await api(base, '/summary')
+  const aliceZeroRow = sumZero.data.users.find((u) => u.name === 'alice')
+  assert.equal(aliceZeroRow.download_limit_override, 0)
+  assert.equal(aliceZeroRow.download_limit_mbps, 0)
+
+  const general50 = await api(base, '/users/general', { method: 'PATCH', body: { download_limit_mbps: 50 } })
+  assert.equal(general50.status, 200)
+  assert.deepEqual(general50.data.changed, { download_limit_mbps: 50 })
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['general', '50'])
+
+  const ownerZero = await api(base, '/users/owner', { method: 'PATCH', body: { download_limit_mbps: 0 } })
+  assert.equal(ownerZero.status, 200)
+  assert.deepEqual(ownerZero.data.changed, { download_limit_mbps: 0 })
+  assert.equal(ownerZero.data.hysteria_restart, false)
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['owner', '0'])
+  assert.equal(ownerZero.data.result.download_limit_mbps, 0)
+
+  const ownerDefault = await api(base, '/users/owner', { method: 'PATCH', body: { download_limit_mbps: 'default' } })
+  assert.equal(ownerDefault.status, 200)
+  assert.deepEqual(ownerDefault.data.changed, { download_limit_mbps: 'default' })
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-speed-limit').at(-1).args, ['owner', 'default'])
+
+  const audit = await readFile(join(dataDir, 'audit.log'), 'utf8')
+  assert.match(audit, /\tupdate-user\tvps.test alice download_limit_mbps\n/)
+  assert.match(audit, /\tupdate-user\tvps.test owner download_limit_mbps\n/)
+
+  // Validation happens before any agent command for both single and combined fields.
+  const callsBeforeInvalid = agent.calls.length
+  for (const body of [
+    { download_limit_mbps: -1 },
+    { download_limit_mbps: 101 },
+    { download_limit_mbps: 10.5 },
+    { download_limit_mbps: '10' },
+    { download_limit_mbps: '0' },
+    { download_limit_mbps: true },
+    { download_limit_mbps: null },
+  ]) {
+    const r = await api(base, '/users/alice', { method: 'PATCH', body })
+    assert.equal(r.status, 400, JSON.stringify(body))
+  }
+  for (const body of [
+    { quota_gb: 60, download_limit_mbps: 10 },
+    { enabled: true, download_limit_mbps: 10 },
+    { quota_gb: 60, enabled: true, download_limit_mbps: 10 },
+  ]) {
+    const r = await api(base, '/users/alice', { method: 'PATCH', body })
+    assert.equal(r.status, 400, JSON.stringify(body))
+  }
+  const ownerRejected = await api(base, '/users/owner', { method: 'PATCH', body: { download_limit_mbps: 10 } })
+  assert.equal(ownerRejected.status, 400)
+  assert.match(ownerRejected.data.error, /owner/)
+  const generalRejected = await api(base, '/users/general', { method: 'PATCH', body: { download_limit_mbps: 101 } })
+  assert.equal(generalRejected.status, 400)
+  assert.equal(agent.calls.length, callsBeforeInvalid, 'invalid PATCH bodies must not reach the agent')
+})
+
 test('general quota can be raised to 1TiB while regular users stay capped at 100GB', async (t) => {
   const { agent, base } = await setup(t)
   const general = await api(base, '/users/general', { method: 'PATCH', body: { quota_gb: 1024 } })
@@ -696,6 +957,138 @@ test('settings routes persist local notify config and reject agent quota edits',
     assert.equal(r.status, 400, JSON.stringify(body))
   }
   assert.equal(agent.calls.filter((c) => c.command === 'set-settings').length, 0)
+})
+
+test('POST /settings agent branch updates speed settings and rejects quota or unknown keys', async (t) => {
+  const { agent, dataDir, base } = await setup(t)
+  agent.calls.length = 0
+
+  const invalidatesBefore = agent.calls.filter((c) => c.command === 'invalidate-summary').length
+  const saved = await api(base, '/settings', {
+    method: 'POST',
+    body: {
+      agent: {
+        hysteria2_download_limit_mbps: 0,
+        speed_limit_enabled: false,
+        general_download_limit_mbps: 70,
+        default_download_limit_mbps: 30,
+      },
+    },
+  })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.data.ok, true)
+  assert.equal(saved.data.saved.agent, true)
+  assert.equal(saved.data.saved.notify, false)
+  assert.equal(saved.data.hysteria_restart, false)
+  assert.equal(saved.data.host_name, 'vps.test')
+  assert.deepEqual(saved.data.settings, {
+    default_quota_gb: 100,
+    max_quota_gb: 100,
+    global_budget_gb: 2000,
+    global_enforce: false,
+    speed_limit_enabled: false,
+    default_download_limit_mbps: 30,
+    general_download_limit_mbps: 70,
+    hysteria2_download_limit_mbps: 0,
+  })
+  assert.deepEqual(agent.calls.filter((c) => c.command === 'set-settings').at(-1).args, [
+    '--speed-limit-enabled', 'false',
+    '--default-download-limit-mbps', '30',
+    '--general-download-limit-mbps', '70',
+    '--hysteria2-download-limit-mbps', '0',
+  ])
+  assert.equal(
+    agent.calls.filter((c) => c.command === 'invalidate-summary').length,
+    invalidatesBefore + 1,
+    'agent settings writes invalidate the summary cache',
+  )
+  const sum = await api(base, '/summary')
+  assert.equal(sum.status, 200)
+  assert.equal(sum.data.settings.speed_limit_enabled, false)
+  assert.equal(sum.data.settings.default_download_limit_mbps, 30)
+  assert.equal(sum.data.settings.general_download_limit_mbps, 70)
+  assert.equal(sum.data.settings.hysteria2_download_limit_mbps, 0)
+  assert.equal(sum.data.speed_limit.enabled, false)
+  assert.equal(sum.data.speed_limit.default_download_limit_mbps, 30)
+  assert.equal(sum.data.speed_limit.hysteria2_download_limit_mbps, 0)
+  assert.equal(sum.data.users.find((u) => u.name === 'alice').download_limit_mbps, 30)
+
+  const partial = await api(base, '/settings', {
+    method: 'POST',
+    body: { agent: { hysteria2_download_limit_mbps: 250 } },
+  })
+  assert.equal(partial.status, 200)
+  assert.deepEqual(
+    agent.calls.filter((c) => c.command === 'set-settings').at(-1).args,
+    ['--hysteria2-download-limit-mbps', '250'],
+  )
+  assert.equal(partial.data.settings.hysteria2_download_limit_mbps, 250)
+
+  const audit = await readFile(join(dataDir, 'audit.log'), 'utf8')
+  assert.match(audit, /\tupdate-settings\tvps.test agent=/)
+
+  const callsBeforeInvalid = agent.calls.length
+  for (const body of [
+    { agent: {} },
+    { agent: [] },
+    { agent: null },
+    { agent: 'x' },
+    { agent: { default_quota_gb: 20 } },
+    { agent: { max_quota_gb: 80 } },
+    { agent: { global_budget_gb: 900 } },
+    { agent: { global_enforce: true } },
+    { agent: { unknown_key: 1 } },
+    { agent: { default_download_limit_mbps: '20' } },
+    { agent: { default_download_limit_mbps: 20.5 } },
+    { agent: { default_download_limit_mbps: true } },
+    { agent: { default_download_limit_mbps: 0 } },
+    { agent: { default_download_limit_mbps: 101 } },
+    { agent: { general_download_limit_mbps: 0 } },
+    { agent: { general_download_limit_mbps: 101 } },
+    { agent: { hysteria2_download_limit_mbps: -1 } },
+    { agent: { hysteria2_download_limit_mbps: 1001 } },
+    { agent: { hysteria2_download_limit_mbps: '100' } },
+    { agent: { speed_limit_enabled: 'true' } },
+    { agent: { speed_limit_enabled: 1 } },
+    { agent: { default_download_limit_mbps: 20, extra: 1 } },
+  ]) {
+    const r = await api(base, '/settings', { method: 'POST', body })
+    assert.equal(r.status, 400, JSON.stringify(body))
+  }
+  assert.equal(agent.calls.length, callsBeforeInvalid, 'invalid agent settings must not call SSH')
+
+  for (const body of [
+    { agent: { default_quota_gb: 50, max_quota_gb: 80 } },
+    { agent: { global_budget_gb: 900 } },
+    { agent: { default_quota_gb: 20, default_download_limit_mbps: 20 } },
+    { agent: { unknown_key: 1 } },
+  ]) {
+    const r = await api(base, '/settings', { method: 'POST', body })
+    assert.equal(r.status, 400, JSON.stringify(body))
+    assert.match(r.data.error, /主机上配置/)
+  }
+  assert.equal(agent.calls.length, callsBeforeInvalid)
+
+  const bothSave = await api(base, '/settings', {
+    method: 'POST',
+    body: { notify: { enabled: true }, agent: { speed_limit_enabled: true } },
+  })
+  assert.equal(bothSave.status, 400)
+  assert.equal(agent.calls.length, callsBeforeInvalid, 'a mixed notify+agent save must not call SSH')
+  const neitherSave = await api(base, '/settings', { method: 'POST', body: {} })
+  assert.equal(neitherSave.status, 400)
+  assert.equal(agent.calls.length, callsBeforeInvalid)
+})
+
+test('POST /settings agent branch requires a configured host', async (t) => {
+  const { agent, base } = await setup(t, { config: { host: '' } })
+  const res = await api(base, '/settings', {
+    method: 'POST',
+    body: { agent: { default_download_limit_mbps: 20 } },
+  })
+  assert.equal(res.status, 409)
+  assert.equal(res.data.code, 'host-not-configured')
+  assert.equal(agent.calls.length, 0)
 })
 
 test('summary global quota follows the host decimal traffic quota', async (t) => {

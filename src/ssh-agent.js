@@ -21,7 +21,7 @@ import {
   extractJson,
 } from './agent.js'
 
-const READ_COMMANDS = new Set(['summary', 'users', 'events', 'settings', 'links'])
+const READ_COMMANDS = new Set(['summary', 'users', 'events', 'settings', 'links', 'speed'])
 
 export function expandHome(path) {
   if (typeof path !== 'string' || !path) return ''

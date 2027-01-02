@@ -118,6 +118,7 @@ try {
       ['GET', '/settings', 200],
       ['GET', '/hosts', 200],
       ['GET', '/summary', 409],
+      ['GET', '/speed', 409],
       ['GET', '/missing', 404],
     ]
     for (const [method, path, want] of checks) {

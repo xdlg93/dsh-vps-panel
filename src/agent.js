@@ -26,6 +26,8 @@ export const AGENT_COMMANDS = new Set([
   'reset-usage',
   'set-settings',
   'enforce',
+  'speed',
+  'set-speed-limit',
 ])
 
 export class AgentError extends Error {
@@ -165,6 +167,74 @@ export function normalizeLimit(value, fallback = 100, min = 1, max = 500) {
   return Math.min(max, Math.max(min, n))
 }
 
+const SPEED_SETTINGS_FIELDS = [
+  ['speed_limit_enabled', '--speed-limit-enabled'],
+  ['default_download_limit_mbps', '--default-download-limit-mbps'],
+  ['general_download_limit_mbps', '--general-download-limit-mbps'],
+  ['hysteria2_download_limit_mbps', '--hysteria2-download-limit-mbps'],
+]
+
+const SPEED_SETTING_RANGES = {
+  default_download_limit_mbps: [1, 100],
+  general_download_limit_mbps: [1, 100],
+  hysteria2_download_limit_mbps: [0, 1000],
+}
+
+/**
+ * Build the CLI arguments for one `set-settings` speed patch.
+ * Accepts only the four speed flags in a fixed order and rejects loose types.
+ */
+export function buildSpeedSettingsArgs(patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new AgentError('invalid-input', '限速设置必须是对象')
+  }
+  const keys = Object.keys(patch)
+  if (keys.length === 0) {
+    throw new AgentError('invalid-input', '至少提供一个限速设置项')
+  }
+  const allowed = new Set(SPEED_SETTINGS_FIELDS.map(([key]) => key))
+  const unknown = keys.filter((key) => !allowed.has(key))
+  if (unknown.length > 0) {
+    throw new AgentError('invalid-input', `不支持的限速设置项：${unknown.join(', ')}`)
+  }
+  const args = []
+  for (const [key, flag] of SPEED_SETTINGS_FIELDS) {
+    if (!Object.hasOwn(patch, key)) continue
+    const value = patch[key]
+    if (key === 'speed_limit_enabled') {
+      if (typeof value !== 'boolean') {
+        throw new AgentError('invalid-input', 'speed_limit_enabled 必须是布尔值（true 或 false）')
+      }
+      args.push(flag, value ? 'true' : 'false')
+      continue
+    }
+    const [min, max] = SPEED_SETTING_RANGES[key]
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+      throw new AgentError('invalid-input', `${key} 必须是 ${min}–${max} 的整数`)
+    }
+    args.push(flag, String(value))
+  }
+  return args
+}
+
+/**
+ * Validate one per-user VLESS download limit override.
+ * Accepts 0–100 or `default`; owner may only be 0 or `default`.
+ */
+export function normalizeUserSpeedLimit(value, { owner = false } = {}) {
+  if (value === 'default') return 'default'
+  const message = owner
+    ? 'owner 的下载限速只能是 0 或 default（范围 0–100 中仅允许 0）'
+    : '下载限速必须是 0–100 的整数或 default'
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100) {
+    throw new AgentError('invalid-input', message)
+  }
+  if (owner && value !== 0) {
+    throw new AgentError('invalid-input', message)
+  }
+  return value === 0 ? 0 : value
+}
+
 function finite(v, fallback = 0) {
   const n = Number(v)
   return Number.isFinite(n) ? n : fallback
@@ -178,6 +248,41 @@ function optionalFinite(v) {
   if (v === null || v === undefined || v === '') return null
   const n = Number(v)
   return Number.isFinite(n) ? n : null
+}
+
+function intInRange(v, min, max, fallback) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : fallback
+}
+
+function nonNeg(v, fallback = 0) {
+  if (typeof v === 'boolean' || v === null || v === undefined || v === '') return fallback
+  const n = Number(v)
+  return Number.isFinite(n) && n >= 0 ? n : fallback
+}
+
+function optionalNonNeg(v) {
+  if (typeof v === 'boolean' || v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+function numberOrNull(v) {
+  if (typeof v === 'boolean' || v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+function bps(v) {
+  if (typeof v === 'boolean' || v === null || v === undefined || v === '') return 0
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+function nullableBps(v) {
+  if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null
+  const n = Number(v)
+  if (!Number.isFinite(n)) return null
+  return n > 0 ? n : 0
 }
 
 function normalizeVlessIp(raw) {
@@ -276,6 +381,79 @@ export function outboundMonthBytes(raw) {
   return findNumber(month, ['tx', 'tx_bytes', 'outbound'])
 }
 
+/** Project `summary.settings` into the known fields with agent defaults. */
+export function normalizeAgentSettings(raw) {
+  const s = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  return {
+    default_quota_gb: finite(s.default_quota_gb),
+    max_quota_gb: finite(s.max_quota_gb),
+    global_budget_gb: finite(s.global_budget_gb),
+    global_enforce: bool(s.global_enforce),
+    speed_limit_enabled: typeof s.speed_limit_enabled === 'boolean' ? s.speed_limit_enabled : true,
+    default_download_limit_mbps: intInRange(s.default_download_limit_mbps, 1, 100, 20),
+    general_download_limit_mbps: intInRange(s.general_download_limit_mbps, 1, 100, 50),
+    hysteria2_download_limit_mbps: intInRange(s.hysteria2_download_limit_mbps, 0, 1000, 100),
+  }
+}
+
+/** Project one live speed sample; malformed input yields an unavailable shape. */
+export function normalizeSpeed(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const usersSrc = src.users && typeof src.users === 'object' && !Array.isArray(src.users) ? src.users : {}
+  const userEntries = []
+  for (const [name, entry] of Object.entries(usersSrc)) {
+    if (!name || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    userEntries.push([name, {
+      down_bps: bps(entry.down_bps),
+      up_bps: bps(entry.up_bps),
+      vless_down_bps: bps(entry.vless_down_bps),
+      vless_up_bps: bps(entry.vless_up_bps),
+      hysteria2_down_bps: bps(entry.hysteria2_down_bps),
+      hysteria2_up_bps: bps(entry.hysteria2_up_bps),
+    }])
+  }
+  const users = Object.fromEntries(userEntries)
+  const protocolsSrc = src.protocols && typeof src.protocols === 'object' && !Array.isArray(src.protocols)
+    ? src.protocols
+    : {}
+  const protocolOf = (key) => {
+    const value = protocolsSrc[key]
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  }
+  const vless = protocolOf('vless')
+  const hysteria2 = protocolOf('hysteria2')
+  const anytls = protocolOf('anytls')
+  const totalSrc = src.total && typeof src.total === 'object' && !Array.isArray(src.total) ? src.total : {}
+  return {
+    ok: true,
+    available: src.available === true,
+    stale: src.stale === true,
+    ts: typeof src.ts === 'string' ? src.ts : '',
+    ts_epoch: numberOrNull(src.ts_epoch),
+    interval_seconds: nonNeg(src.interval_seconds, 0),
+    sample_seconds: nonNeg(src.sample_seconds, 0),
+    users,
+    protocols: {
+      vless: {
+        down_bps: bps(vless.down_bps),
+        up_bps: bps(vless.up_bps),
+        available: vless.available === true,
+      },
+      hysteria2: {
+        down_bps: bps(hysteria2.down_bps),
+        up_bps: bps(hysteria2.up_bps),
+        available: hysteria2.available === true,
+      },
+      anytls: {
+        down_bps: nullableBps(anytls.down_bps),
+        up_bps: nullableBps(anytls.up_bps),
+        available: anytls.available === true,
+      },
+    },
+    total: { down_bps: bps(totalSrc.down_bps), up_bps: bps(totalSrc.up_bps) },
+  }
+}
+
 /** Validate and project a summary into the exact shape the UI consumes. */
 export function normalizeSummary(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.users)) {
@@ -323,6 +501,8 @@ export function normalizeSummary(raw) {
       },
       quota_bytes: quotaBytes,
       quota_gb: finite(u?.quota_gb, quotaBytes / GIB),
+      download_limit_mbps: nonNeg(u?.download_limit_mbps, 0),
+      download_limit_override: optionalNonNeg(u?.download_limit_override),
       uplink_bytes: finite(u?.uplink_bytes),
       downlink_bytes: finite(u?.downlink_bytes),
       used_bytes: usedBytes,
@@ -338,7 +518,26 @@ export function normalizeSummary(raw) {
   const g = raw.global && typeof raw.global === 'object' ? raw.global : {}
   const budgetBytes = finite(g.budget_bytes)
   const totalBytes = finite(raw.total_bytes)
-  const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {}
+  const settings = normalizeAgentSettings(raw.settings)
+  const speedLimitRaw = raw.speed_limit && typeof raw.speed_limit === 'object' && !Array.isArray(raw.speed_limit)
+    ? raw.speed_limit
+    : {}
+  const speedLimit = {
+    enabled: typeof speedLimitRaw.enabled === 'boolean'
+      ? speedLimitRaw.enabled
+      : settings.speed_limit_enabled,
+    owner_download_limit_mbps: intInRange(speedLimitRaw.owner_download_limit_mbps, 0, 100, 0),
+    default_download_limit_mbps: intInRange(
+      speedLimitRaw.default_download_limit_mbps, 1, 100, settings.default_download_limit_mbps,
+    ),
+    general_download_limit_mbps: intInRange(
+      speedLimitRaw.general_download_limit_mbps, 1, 100, settings.general_download_limit_mbps,
+    ),
+    hysteria2_download_limit_mbps: intInRange(
+      speedLimitRaw.hysteria2_download_limit_mbps, 0, 1000, settings.hysteria2_download_limit_mbps,
+    ),
+    service: typeof speedLimitRaw.service === 'string' ? speedLimitRaw.service : '',
+  }
   const services = {}
   if (raw.services && typeof raw.services === 'object') {
     for (const [k, v] of Object.entries(raw.services)) {
@@ -372,12 +571,9 @@ export function normalizeSummary(raw) {
       enforce: bool(g.enforce),
       percent: percentOf(finite(g.used_bytes, totalBytes), budgetBytes),
     },
-    settings: {
-      default_quota_gb: finite(settings.default_quota_gb),
-      max_quota_gb: finite(settings.max_quota_gb),
-      global_budget_gb: finite(settings.global_budget_gb),
-      global_enforce: bool(settings.global_enforce),
-    },
+    settings,
+    speed_limit: speedLimit,
+    speed: normalizeSpeed(raw.speed),
     users,
   }
 }

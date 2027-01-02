@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
     const API = '/api/dsh-vps-panel'
     const USERNAME_RE = /^[a-z][a-z0-9_-]{1,31}$/
     const GENERAL_MAX_QUOTA_GB = 1024
+    const SPEED_POLL_MS = 4000
 
     // In-memory cache survives DSH panel unmount/remount, so re-entering the
     // plugin renders the last data immediately while a background refresh runs.
@@ -156,6 +157,18 @@ window.__ModuleLoader__.load({
       enforceHard: '硬限制',
       enforceWarn: '仅告警',
       usersOnline: '{total} 个用户 · 在线用户 {online} · 在线数 {sessions}',
+      cardSpeed: '实时速率',
+      speedTotal: '合计',
+      speedCell: '↓ {down}  ↑ {up}',
+      speedDown: '↓ {rate}',
+      speedUp: '↑ {rate}',
+      speedBreakdown: 'VLESS ↓ {vlessDown} ↑ {vlessUp} · HY2 ↓ {hy2Down} ↑ {hy2Up}',
+      speedNotCounted: '不统计',
+      speedUnavailable: '采样不可用',
+      speedStale: '数据过期',
+      speedStalePrefix: '实时速率刷新失败，继续显示上次数据：',
+      speedLoading: '等待实时速率采样…',
+      speedMeta: '约 {sec} 秒平均 · 更新 {time}',
 
       usersTitle: '用户与配额',
       hy2RestartNote: '新增、删除、修改配额、启用/停用或重置用户会重启 Hysteria2（约 1 秒），期间所有 HY2 用户会短暂断流；VLESS 不受影响。',
@@ -164,6 +177,15 @@ window.__ModuleLoader__.load({
       colProtocols: '协议',
       colUsage: '本月用量',
       colQuota: '配额',
+      colLimit: '限速',
+      colLiveSpeed: '实时速率',
+      speedUnlimited: '不限',
+      speedSourceInherit: '继承默认',
+      speedSourceOverride: '用户覆盖',
+      speedSourceOwner: '所有者',
+      speedSourceDisabled: '限速关闭',
+      mbpsValue: '{n} Mbps',
+      limitDescDefault: '恢复默认（{mbps} Mbps）',
       colOnline: '在线数',
       onlineOffline: '离线',
       onlineCell: '{count}（VLESS : {vless}  ·  HY : {hy2}）',
@@ -196,8 +218,10 @@ window.__ModuleLoader__.load({
       onlineDetailLastSeen: '最后活跃',
       onlineDetailAddr: '地址',
       onlineDetailConnectedAt: '连接时间',
+      onlineDetailRate: '实时速率',
+      onlineDetailRateHint: '该用户此协议的合计速率，不按 IP 或实例拆分；AnyTLS 不统计',
       onlineDetailNoList: '暂无可用明细条目。',
-      onlineDetailNote: '说明：VLESS 按唯一公网 IP 计数（同一 NAT 下多设备合并）；Hysteria2 按客户端实例计数（同一设备的多个代理连接算 1）；AnyTLS 不参与在线统计。',
+      onlineDetailNote: '说明：VLESS 按唯一公网 IP 计数（同一 NAT 下多设备合并）；Hysteria2 按客户端实例计数（同一设备的多个代理连接算 1）；AnyTLS 不参与在线统计。实时速率列为该用户对应协议的合计速率，不按 IP 或实例拆分；AnyTLS 不统计。',
       colStatus: '状态',
       colActions: '操作',
       roleOwner: '所有者',
@@ -231,6 +255,17 @@ window.__ModuleLoader__.load({
       errQuotaRange: '配额必须大于 0 且不超过 {max} GB',
       confirmQuotaTitle: '修改配额：{name}',
       confirmQuotaLine: '将 {name} 的配额从 {from} GB 调整为 {to} GB',
+      confirmLimitTitle: '修改限速：{name}',
+      confirmLimitLine: '将 {name} 的 VLESS 下载限速从 {from} 调整为 {to}',
+      confirmEditTitle: '保存用户修改：{name}',
+      editLimitLabel: 'VLESS 下载限速',
+      editLimitInheritOpt: '恢复默认（继承 {mbps} Mbps）',
+      editLimitUnlimitedOpt: '不限（0）',
+      editLimitCustomOpt: '自定义 1–100',
+      editLimitCustomHint: '1–100 的整数（Mbps）',
+      editLimitCurrent: '当前生效：{value}（{source}）',
+      editLimitOwnerNote: 'owner 不限速，且不可编辑。',
+      errSpeedLimitRange: '自定义限速必须是 1–100 的整数',
       confirmSave: '确认保存',
       hy2RestartWarn: 'Hysteria2 将重启约 1 秒，所有 HY2 用户会短暂断流。',
       confirmDisableTitle: '停用用户：{name}',
@@ -311,6 +346,33 @@ window.__ModuleLoader__.load({
       enforceConfirmLine: '将立即按当前用量执行用户配额检查，可能移除超额用户并重启 Hysteria2（约 1 秒）。',
       enforceDone: '配额检查完成，变更 {n} 项',
 
+      speedSectionTitle: '限速设置',
+      speedEnabled: '限速总开关',
+      speedDefaultLabel: '普通用户默认下载（Mbps）',
+      speedGeneralLabel: 'general 默认下载（Mbps）',
+      speedHy2Label: 'Hysteria2 协议上限（Mbps）',
+      speedDefaultHint: '1–100 的整数，默认 20',
+      speedGeneralHint: '1–100 的整数，默认 50',
+      speedHy2Hint: '0–1000 的整数，默认 100；0 表示协议级不限',
+      speedHy2Zero: '0 Mbps（不限）',
+      speedDisabledNotice: '限速已关闭（不限速）',
+      speedServiceLabel: '限速服务',
+      speedServiceInactive: '未运行（{status}）',
+      speedSave: '保存限速设置',
+      speedConfirmTitle: '确认保存限速设置',
+      speedNeedSummary: 'VPS 概要不可用，无法读取或修改限速设置；请点击刷新重试。',
+      errSpeedEnabled: '限速总开关必须是布尔值',
+      errSpeedDefault: '普通用户默认下载限速必须是 1–100 的整数',
+      errSpeedGeneral: 'general 默认下载限速必须是 1–100 的整数',
+      errSpeedHy2: 'Hysteria2 协议上限必须是 0–1000 的整数',
+      speedNotesTitle: '限速说明',
+      speedNoteDownload: '只限下载（服务器→客户端），上传不限。',
+      speedNoteVless: 'VLESS 每用户下载限速：同一用户的所有连接共享该下载上限。',
+      speedNoteHy2: 'Hysteria2 为协议级共享上限，所有 HY2 用户（含 owner）共享该下载上限。',
+      speedNoteAnytls: 'AnyTLS 不统计速度，也不参与限速。',
+      speedNoteOff: '总开关关闭时，VLESS 与 Hysteria2 均不限速；原始限速值会保留，重新开启后恢复。',
+      speedNoteApply: '修改后约 2 秒生效，无需重启 Xray / Hysteria2。',
+
       notifySectionTitle: '推送通知',
       notifyUnavailable: '本地通知设置尚未加载，请点击刷新或「重新读取设置」重试。',
       settingsStalePrefix: '设置刷新失败，显示上次数据：',
@@ -365,6 +427,7 @@ window.__ModuleLoader__.load({
       eventReset: '重置',
       eventSettings: '设置',
       eventInit: '初始化',
+      eventSpeedLimit: '限速',
     }
 
     const en = {
@@ -480,6 +543,18 @@ window.__ModuleLoader__.load({
       enforceHard: 'Hard limit',
       enforceWarn: 'Alert only',
       usersOnline: '{total} users · {online} online users · online count {sessions}',
+      cardSpeed: 'Live rate',
+      speedTotal: 'Total',
+      speedCell: '↓ {down}  ↑ {up}',
+      speedDown: '↓ {rate}',
+      speedUp: '↑ {rate}',
+      speedBreakdown: 'VLESS ↓ {vlessDown} ↑ {vlessUp} · HY2 ↓ {hy2Down} ↑ {hy2Up}',
+      speedNotCounted: 'Not counted',
+      speedUnavailable: 'Sampling unavailable',
+      speedStale: 'Stale data',
+      speedStalePrefix: 'Live rate refresh failed; showing last data:',
+      speedLoading: 'Waiting for live rate samples…',
+      speedMeta: 'About {sec}s average · updated {time}',
 
       usersTitle: 'Users and quotas',
       hy2RestartNote: 'Adding, removing, changing quota, enabling/disabling, or resetting a user restarts Hysteria2 (about 1 second); all HY2 users briefly disconnect. VLESS is unaffected.',
@@ -488,6 +563,15 @@ window.__ModuleLoader__.load({
       colProtocols: 'Protocols',
       colUsage: 'Usage',
       colQuota: 'Quota',
+      colLimit: 'Speed limit',
+      colLiveSpeed: 'Live rate',
+      speedUnlimited: 'Unlimited',
+      speedSourceInherit: 'Inherits default',
+      speedSourceOverride: 'User override',
+      speedSourceOwner: 'Owner',
+      speedSourceDisabled: 'Speed limits off',
+      mbpsValue: '{n} Mbps',
+      limitDescDefault: 'Restore default ({mbps} Mbps)',
       colOnline: 'Online count',
       onlineOffline: 'Offline',
       onlineCell: '{count} (VLESS : {vless}  ·  HY : {hy2})',
@@ -520,8 +604,10 @@ window.__ModuleLoader__.load({
       onlineDetailLastSeen: 'Last seen',
       onlineDetailAddr: 'Address',
       onlineDetailConnectedAt: 'Connected at',
+      onlineDetailRate: 'Live rate',
+      onlineDetailRateHint: 'Per-user total for this protocol, not split by IP or instance; AnyTLS is not counted',
       onlineDetailNoList: 'No detail entries available.',
-      onlineDetailNote: 'Note: VLESS counts unique public IPs (multiple devices behind the same NAT count once); Hysteria2 counts client instances (multiple proxy connections from one device count once); AnyTLS is not included in online counts.',
+      onlineDetailNote: 'Note: VLESS counts unique public IPs (multiple devices behind the same NAT count once); Hysteria2 counts client instances (multiple proxy connections from one device count once); AnyTLS is not included in online counts. The live rate column shows the per-user total for the corresponding protocol, not split by IP or instance; AnyTLS is not counted.',
       colStatus: 'Status',
       colActions: 'Actions',
       roleOwner: 'Owner',
@@ -555,6 +641,17 @@ window.__ModuleLoader__.load({
       errQuotaRange: 'Quota must be greater than 0 and at most {max} GB',
       confirmQuotaTitle: 'Change quota: {name}',
       confirmQuotaLine: 'Change quota for {name} from {from} GB to {to} GB',
+      confirmLimitTitle: 'Change speed limit: {name}',
+      confirmLimitLine: 'Change VLESS download limit for {name} from {from} to {to}',
+      confirmEditTitle: 'Save user changes: {name}',
+      editLimitLabel: 'VLESS download limit',
+      editLimitInheritOpt: 'Restore default (inherit {mbps} Mbps)',
+      editLimitUnlimitedOpt: 'Unlimited (0)',
+      editLimitCustomOpt: 'Custom 1–100',
+      editLimitCustomHint: 'Integer 1–100 (Mbps)',
+      editLimitCurrent: 'Current effective: {value} ({source})',
+      editLimitOwnerNote: 'Owner is unlimited and cannot be edited.',
+      errSpeedLimitRange: 'Custom limit must be an integer from 1 to 100',
       confirmSave: 'Save',
       hy2RestartWarn: 'Hysteria2 restarts for about 1 second; all HY2 users briefly disconnect.',
       confirmDisableTitle: 'Disable user: {name}',
@@ -635,6 +732,33 @@ window.__ModuleLoader__.load({
       enforceConfirmLine: 'User quotas are checked against current usage immediately; over-quota users may be removed and Hysteria2 may restart (about 1 second).',
       enforceDone: 'Quota check finished with {n} change(s)',
 
+      speedSectionTitle: 'Speed limits',
+      speedEnabled: 'Speed limits switch',
+      speedDefaultLabel: 'Default user download (Mbps)',
+      speedGeneralLabel: 'general download (Mbps)',
+      speedHy2Label: 'Hysteria2 protocol cap (Mbps)',
+      speedDefaultHint: 'Integer 1–100, default 20',
+      speedGeneralHint: 'Integer 1–100, default 50',
+      speedHy2Hint: 'Integer 0–1000, default 100; 0 means unlimited at protocol level',
+      speedHy2Zero: '0 Mbps (unlimited)',
+      speedDisabledNotice: 'Speed limits are off (unlimited)',
+      speedServiceLabel: 'Speed limit service',
+      speedServiceInactive: 'Not running ({status})',
+      speedSave: 'Save speed limits',
+      speedConfirmTitle: 'Confirm speed limit settings',
+      speedNeedSummary: 'VPS summary is unavailable; speed limit settings cannot be read or changed. Refresh to try again.',
+      errSpeedEnabled: 'Speed limits switch must be a boolean',
+      errSpeedDefault: 'Default download limit must be an integer from 1 to 100',
+      errSpeedGeneral: 'general download limit must be an integer from 1 to 100',
+      errSpeedHy2: 'Hysteria2 protocol cap must be an integer from 0 to 1000',
+      speedNotesTitle: 'Speed limit notes',
+      speedNoteDownload: 'Download only (server → client); upload is unlimited.',
+      speedNoteVless: 'VLESS limits each user: all connections from the same user share the download cap.',
+      speedNoteHy2: 'Hysteria2 uses one shared protocol-level cap for all HY2 users, including owner.',
+      speedNoteAnytls: 'AnyTLS speed is not counted and is not limited.',
+      speedNoteOff: 'When the switch is off, VLESS and Hysteria2 are both unlimited; saved values are kept and restored when re-enabled.',
+      speedNoteApply: 'Changes take effect in about 2 seconds; Xray and Hysteria2 do not restart.',
+
       notifySectionTitle: 'Push notifications',
       notifyUnavailable: 'Local notification settings have not loaded. Refresh or use "Reload settings" to try again.',
       settingsStalePrefix: 'Settings refresh failed; showing last data:',
@@ -689,6 +813,7 @@ window.__ModuleLoader__.load({
       eventReset: 'Reset',
       eventSettings: 'Settings',
       eventInit: 'Init',
+      eventSpeedLimit: 'Speed limit',
     }
 
     const S = {
@@ -796,6 +921,11 @@ window.__ModuleLoader__.load({
         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
         gap: '6px 14px', alignItems: 'center', minWidth: 0,
       },
+      speedGrid: {
+        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        gap: '10px 14px', alignItems: 'start', minWidth: 0,
+      },
+      speedField: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 },
       onlineUserGrid: { display: 'flex', gap: '12px', flexWrap: 'wrap', minWidth: 0 },
       onlineUserCard: {
         flex: '1 1 200px', minWidth: '170px', maxWidth: '100%',
@@ -840,12 +970,18 @@ window.__ModuleLoader__.load({
         borderRadius: '8px', overflow: 'hidden', minWidth: 0,
       },
       onlineDetailRow: {
-        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '8px',
+        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(96px, auto)', gap: '8px',
         alignItems: 'center', padding: '7px 9px', fontSize: '11px',
         borderBottom: '1px solid rgba(128,128,128,.12)', minWidth: 0,
       },
       onlineDetailHeadRow: { color: C.secondary, fontWeight: 500, background: 'rgba(128,128,128,.04)' },
       onlineDetailTime: { color: C.secondary, whiteSpace: 'nowrap', fontSize: '11px' },
+      onlineDetailRateHead: { textAlign: 'right', whiteSpace: 'nowrap' },
+      onlineDetailRate: {
+        display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px',
+        textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+        fontSize: '11px', lineHeight: 1.35, minWidth: 0,
+      },
       mono: { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '11px', wordBreak: 'break-all' },
       checkLabel: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer', minWidth: 0 },
       checkRow: { display: 'flex', gap: '8px 16px', flexWrap: 'wrap', alignItems: 'center' },
@@ -993,6 +1129,208 @@ window.__ModuleLoader__.load({
       return String(Math.round(n * 100) / 100)
     }
 
+    /** Format a bits-per-second rate for live rate readouts. */
+    function formatBps(value) {
+      if (value === null || value === undefined || value === '') return '—'
+      const n = Number(value)
+      if (!Number.isFinite(n) || n < 0) return '—'
+      const units = [['Gbps', 1e9], ['Mbps', 1e6], ['Kbps', 1e3], ['bps', 1]]
+      for (const [label, size] of units) {
+        if (n >= size || label === 'bps') {
+          const scaled = n / size
+          const digits = label === 'bps' ? 0 : 2
+          return `${Number(scaled.toFixed(digits))} ${label}`
+        }
+      }
+      return `${Number(n.toFixed(0))} bps`
+    }
+
+    function speedLimitEnabled(summary) {
+      const s = summary && summary.settings
+      if (s && typeof s.speed_limit_enabled === 'boolean') return s.speed_limit_enabled
+      const sl = summary && summary.speed_limit
+      if (sl && typeof sl.enabled === 'boolean') return sl.enabled
+      return true
+    }
+
+    function roleDefaultLimitMbps(user, summary) {
+      const role = user && user.role
+      if (role === 'owner') return 0
+      const settings = (summary && summary.settings) || {}
+      const speedLimit = (summary && summary.speed_limit) || {}
+      const pick = (a, b, fallback) => {
+        const va = numericOrNull(a)
+        if (va !== null && va >= 0) return va
+        const vb = numericOrNull(b)
+        if (vb !== null && vb >= 0) return vb
+        return fallback
+      }
+      if (role === 'general') {
+        return pick(settings.general_download_limit_mbps, speedLimit.general_download_limit_mbps, 50)
+      }
+      return pick(settings.default_download_limit_mbps, speedLimit.default_download_limit_mbps, 20)
+    }
+
+    function downloadLimitInfo(user, summary, t) {
+      const role = user && user.role ? user.role : 'user'
+      const effective = numericOrNull(user && user.download_limit_mbps)
+      const override = user && user.download_limit_override
+      const hasOverride = override !== null && override !== undefined && Number.isFinite(Number(override))
+      const enabled = speedLimitEnabled(summary)
+      if (role === 'owner') {
+        const sourceText = enabled
+          ? t('speedSourceOwner')
+          : `${t('speedSourceOwner')} · ${t('speedSourceDisabled')}`
+        return { valueText: t('speedUnlimited'), sourceText }
+      }
+      if (!enabled) {
+        return { valueText: t('speedUnlimited'), sourceText: t('speedSourceDisabled') }
+      }
+      const valueText = effective === null
+        ? '—'
+        : (effective > 0 ? t('mbpsValue', { n: Number(effective) }) : t('speedUnlimited'))
+      return {
+        valueText,
+        sourceText: hasOverride ? t('speedSourceOverride') : t('speedSourceInherit'),
+      }
+    }
+
+    function userLiveSpeed(speed, name, t) {
+      if (!speed || typeof speed !== 'object') {
+        return { text: '—', title: '', stale: false, unavailable: false, hasEntry: false }
+      }
+      const stale = speed.stale === true
+      if (speed.available === false) {
+        return { text: t('speedUnavailable'), title: '', stale, unavailable: true, hasEntry: false }
+      }
+      const users = speed.users && typeof speed.users === 'object' ? speed.users : null
+      const entry = users && name ? users[name] : null
+      if (!entry || typeof entry !== 'object') {
+        return { text: '—', title: '', stale, unavailable: false, hasEntry: false }
+      }
+      return {
+        text: t('speedCell', { down: formatBps(entry.down_bps), up: formatBps(entry.up_bps) }),
+        title: t('speedBreakdown', {
+          vlessDown: formatBps(entry.vless_down_bps),
+          vlessUp: formatBps(entry.vless_up_bps),
+          hy2Down: formatBps(entry.hysteria2_down_bps),
+          hy2Up: formatBps(entry.hysteria2_up_bps),
+        }),
+        stale,
+        unavailable: false,
+        hasEntry: true,
+      }
+    }
+
+    /**
+     * Resolve the live rate for one user and protocol inside the online detail
+     * modal. The backend only reports per-user protocol totals, so this reads
+     * only the protocol columns and never invents per-IP or per-instance rates.
+     */
+    function onlineProtocolRate(speed, user, protocol, t) {
+      const stale = Boolean(speed && typeof speed === 'object' && speed.stale === true)
+      const empty = { kind: 'empty', down: null, up: null, text: '—', stale }
+      if (!speed || typeof speed !== 'object') return { ...empty, stale: false }
+      if (speed.available === false) {
+        return { kind: 'unavailable', down: null, up: null, text: t('speedUnavailable'), stale }
+      }
+      const isHy2 = protocol === 'hysteria2'
+      if (protocol !== 'vless' && !isHy2) return empty
+      const protocols = speed.protocols && typeof speed.protocols === 'object' ? speed.protocols : null
+      const protoRaw = protocols && protocols[protocol] && typeof protocols[protocol] === 'object'
+        ? protocols[protocol] : null
+      if (protoRaw && protoRaw.available === false) {
+        return { kind: 'unavailable', down: null, up: null, text: t('speedUnavailable'), stale }
+      }
+      const users = speed.users && typeof speed.users === 'object' ? speed.users : null
+      const name = user && typeof user === 'object' ? user.name : user
+      const entry = users && name ? users[name] : null
+      if (!entry || typeof entry !== 'object') return empty
+      const downKey = isHy2 ? 'hysteria2_down_bps' : 'vless_down_bps'
+      const upKey = isHy2 ? 'hysteria2_up_bps' : 'vless_up_bps'
+      const down = formatBps(entry[downKey])
+      const up = formatBps(entry[upKey])
+      return {
+        kind: 'value',
+        down,
+        up,
+        text: t('speedCell', { down, up }),
+        stale,
+      }
+    }
+
+    function makeSpeedDraft(settings) {
+      const s = settings || {}
+      const numText = (value, fallback) => {
+        const n = numericOrNull(value)
+        return String(n === null ? fallback : n)
+      }
+      return {
+        enabled: typeof s.speed_limit_enabled === 'boolean' ? s.speed_limit_enabled : true,
+        defaultMbps: numText(s.default_download_limit_mbps, 20),
+        generalMbps: numText(s.general_download_limit_mbps, 50),
+        hy2Mbps: numText(s.hysteria2_download_limit_mbps, 100),
+      }
+    }
+
+    function speedDraftSignature(settings) {
+      const d = makeSpeedDraft(settings)
+      return JSON.stringify([d.enabled ? 1 : 0, d.defaultMbps, d.generalMbps, d.hy2Mbps])
+    }
+
+    function parseLimitInput(raw, min, max, message) {
+      const text = String(raw === null || raw === undefined ? '' : raw).trim()
+      const n = Number(text)
+      if (text === '' || !Number.isInteger(n) || n < min || n > max) {
+        return { error: message, value: null }
+      }
+      return { error: '', value: n }
+    }
+
+    function downloadLimitText(value, roleDefault, t) {
+      if (value === 'default') return t('limitDescDefault', { mbps: roleDefault })
+      if (value === null || value === undefined) return '—'
+      if (Number(value) === 0) return t('speedUnlimited')
+      return t('mbpsValue', { n: Number(value) })
+    }
+
+    function speedChangeLines(oldSettings, next, t) {
+      const old = makeSpeedDraft(oldSettings)
+      const lines = []
+      const onOff = (v) => (v ? t('on') : t('off'))
+      const hy2Value = (v) => (Number(v) === 0 ? t('speedHy2Zero') : t('mbpsValue', { n: Number(v) }))
+      if ((old.enabled === true) !== (next.speed_limit_enabled === true)) {
+        lines.push(t('changeLine', {
+          field: t('speedEnabled'),
+          from: onOff(old.enabled === true),
+          to: onOff(next.speed_limit_enabled === true),
+        }))
+      }
+      if (String(old.defaultMbps) !== String(next.default_download_limit_mbps)) {
+        lines.push(t('changeLine', {
+          field: t('speedDefaultLabel'),
+          from: t('mbpsValue', { n: Number(old.defaultMbps) }),
+          to: t('mbpsValue', { n: Number(next.default_download_limit_mbps) }),
+        }))
+      }
+      if (String(old.generalMbps) !== String(next.general_download_limit_mbps)) {
+        lines.push(t('changeLine', {
+          field: t('speedGeneralLabel'),
+          from: t('mbpsValue', { n: Number(old.generalMbps) }),
+          to: t('mbpsValue', { n: Number(next.general_download_limit_mbps) }),
+        }))
+      }
+      if (String(old.hy2Mbps) !== String(next.hysteria2_download_limit_mbps)) {
+        lines.push(t('changeLine', {
+          field: t('speedHy2Label'),
+          from: hy2Value(old.hy2Mbps),
+          to: hy2Value(next.hysteria2_download_limit_mbps),
+        }))
+      }
+      if (lines.length === 0) lines.push(t('noChanges'))
+      return lines
+    }
+
     function fmtLocalTime(value) {
       let ms = NaN
       if (typeof value === 'number') ms = value
@@ -1129,6 +1467,7 @@ window.__ModuleLoader__.load({
         case 'disable': return t('eventDisable')
         case 'enable': return t('eventEnable')
         case 'quota': return t('eventQuota')
+        case 'speed_limit': return t('eventSpeedLimit')
         case 'block': return t('eventBlock')
         case 'unblock': return t('eventUnblock')
         case 'reset': return t('eventReset')
@@ -1519,7 +1858,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function OnlineDetailModal({ t, user, onClose }) {
+    function OnlineDetailModal({ t, user, speed, speedError, onClose }) {
       if (!user) return null
       const total = onlineCount(user)
       const parts = onlineParts(user)
@@ -1534,6 +1873,27 @@ window.__ModuleLoader__.load({
       const vlessAvailable = Boolean(vd && vd.available === true)
       const hy2Available = Boolean(hd && hd.available === true)
       const hy2Complete = Boolean(hd && hd.complete === true)
+      const rateNotices = []
+      if (speed && typeof speed === 'object') {
+        if (speed.available === false) rateNotices.push(t('speedUnavailable'))
+        if (speed.stale === true) rateNotices.push(t('speedStale'))
+      }
+      if (speedError) rateNotices.push(`${t('speedStalePrefix')} ${speedError}`)
+      const rateHint = t('onlineDetailRateHint')
+      const vlessRate = onlineProtocolRate(speed, user, 'vless', t)
+      const hy2Rate = onlineProtocolRate(speed, user, 'hysteria2', t)
+      const renderRateCell = (rate) => {
+        const lines = rate.kind === 'value'
+          ? [
+            h('span', { key: 'down' }, t('speedDown', { rate: rate.down })),
+            h('span', { key: 'up' }, t('speedUp', { rate: rate.up })),
+          ]
+          : [h('span', {
+            key: 'text',
+            style: { color: rate.kind === 'unavailable' ? C.warn : C.secondary },
+          }, rate.text)]
+        return h('span', { style: S.onlineDetailRate, title: rateHint }, ...lines)
+      }
       const hasDetailData = Boolean(rawDetail && (
         (vd && (vd.online !== null && vd.online !== undefined
           || vd.available === true || (Array.isArray(vd.ips) && vd.ips.length > 0)))
@@ -1559,6 +1919,7 @@ window.__ModuleLoader__.load({
               h('div', { style: { ...S.onlineDetailRow, ...S.onlineDetailHeadRow } },
                 h('span', null, t('onlineDetailIp')),
                 h('span', null, t('onlineDetailLastSeen')),
+                h('span', { style: S.onlineDetailRateHead, title: rateHint }, t('onlineDetailRate')),
               ),
               vlessEntries.map((entry, i) => h('div', {
                 key: `v-${i}`,
@@ -1569,6 +1930,7 @@ window.__ModuleLoader__.load({
                 h('span', { style: S.mono }, entry.ip || '—'),
                 h('span', { style: S.onlineDetailTime },
                   fmtOnlineTime(entry.last_seen_at, entry.last_seen)),
+                renderRateCell(vlessRate),
               )),
             )
             : (vlessAvailable ? h('div', { style: { ...S.small, marginTop: 0 } }, t('onlineDetailNoList')) : null),
@@ -1602,6 +1964,7 @@ window.__ModuleLoader__.load({
               h('div', { style: { ...S.onlineDetailRow, ...S.onlineDetailHeadRow } },
                 h('span', null, t('onlineDetailAddr')),
                 h('span', null, t('onlineDetailConnectedAt')),
+                h('span', { style: S.onlineDetailRateHead, title: rateHint }, t('onlineDetailRate')),
               ),
               hy2Entries.map((entry, i) => h('div', {
                 key: `h-${i}`,
@@ -1612,6 +1975,7 @@ window.__ModuleLoader__.load({
                 h('span', { style: S.mono }, entry.addr || entry.ip || '—'),
                 h('span', { style: S.onlineDetailTime },
                   fmtOnlineTime(entry.connected_at, entry.connected_at_ts)),
+                renderRateCell(hy2Rate),
               )),
             )
             : (hy2Available ? h('div', { style: { ...S.small, marginTop: 0 } }, t('onlineDetailNoList')) : null),
@@ -1629,6 +1993,13 @@ window.__ModuleLoader__.load({
       },
         h('div', { style: S.modalBody },
           h('div', { style: { fontSize: '12px', fontWeight: 600 } }, summaryText),
+          rateNotices.length > 0
+            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 } },
+              rateNotices.map((line, i) => h('div', {
+                key: `online-rate-notice-${i}`,
+                style: S.warnNotice,
+              }, line)))
+            : null,
           !hasDetailData
             ? h('div', { style: S.warnNotice }, t('onlineDetailMissing'))
             : null,
@@ -1767,25 +2138,83 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function UserEditForm({ t, user, maxQuota, onClose, onSave }) {
+    function UserEditForm({ t, user, maxQuota, summary, onClose, onSave }) {
+      const isOwner = user.role === 'owner'
+      const roleDefault = roleDefaultLimitMbps(user, summary)
+      const override = user.download_limit_override
+      const hasOverride = override !== null && override !== undefined && Number.isFinite(Number(override))
       const [draft, setDraft] = React.useState(() => formatGb(user.quota_gb))
+      const [limitMode, setLimitMode] = React.useState(() => {
+        if (isOwner) return 'unlimited'
+        if (!hasOverride) return 'default'
+        return Number(override) === 0 ? 'unlimited' : 'custom'
+      })
+      const [customLimit, setCustomLimit] = React.useState(() => (
+        !isOwner && hasOverride && Number(override) > 0 ? String(Number(override)) : String(roleDefault || 20)
+      ))
       const [error, setError] = React.useState('')
+      const [limitError, setLimitError] = React.useState('')
+      const [notice, setNotice] = React.useState('')
+
+      const limitInfo = downloadLimitInfo(user, summary, t)
+      const quotaDraftNumber = Number(String(draft).trim())
+      const quotaPreviewChanged = !isOwner && Number.isFinite(quotaDraftNumber)
+        && quotaDraftNumber !== Number(user.quota_gb)
+      const limitPreviewChanged = (() => {
+        if (isOwner) return false
+        if (limitMode === 'default') return hasOverride
+        if (limitMode === 'unlimited') return !hasOverride || Number(override) !== 0
+        const parsed = parseLimitInput(customLimit, 1, 100, '')
+        return parsed.value !== null && (!hasOverride || Number(override) !== parsed.value)
+      })()
 
       const submit = (e) => {
         if (e && e.preventDefault) e.preventDefault()
+        setNotice('')
+        if (isOwner) {
+          setError('')
+          setLimitError('')
+          setNotice(t('editLimitOwnerNote'))
+          return
+        }
+        let quotaError = ''
+        let roundedQuota = null
         const raw = String(draft).trim()
         const n = Number(raw)
         if (raw === '' || !Number.isFinite(n)) {
-          setError(t('errQuotaNumber'))
+          quotaError = t('errQuotaNumber')
+        } else {
+          roundedQuota = Math.round(n * 100) / 100
+          if (!(n > 0) || !(roundedQuota > 0) || n > maxQuota) {
+            quotaError = t('errQuotaRange', { max: maxQuota })
+          }
+        }
+        let limitTarget = null
+        let nextLimitError = ''
+        if (limitMode === 'default') limitTarget = 'default'
+        else if (limitMode === 'unlimited') limitTarget = 0
+        else {
+          const parsed = parseLimitInput(customLimit, 1, 100, t('errSpeedLimitRange'))
+          if (parsed.error) nextLimitError = parsed.error
+          else limitTarget = parsed.value
+        }
+        setError(quotaError)
+        setLimitError(nextLimitError)
+        if (quotaError || nextLimitError) return
+        const oldQuota = Number(user.quota_gb)
+        const quotaChanged = !Number.isFinite(oldQuota) || roundedQuota !== oldQuota
+        let limitChanged = false
+        if (limitTarget === 'default') limitChanged = hasOverride
+        else if (limitTarget === 0) limitChanged = !hasOverride || Number(override) !== 0
+        else limitChanged = !hasOverride || Number(override) !== limitTarget
+        if (!quotaChanged && !limitChanged) {
+          setNotice(t('noChanges'))
           return
         }
-        const rounded = Math.round(n * 100) / 100
-        if (!(n > 0) || !(rounded > 0) || n > maxQuota) {
-          setError(t('errQuotaRange', { max: maxQuota }))
-          return
-        }
-        setError('')
-        onSave(rounded)
+        onSave({
+          quotaGb: quotaChanged ? roundedQuota : null,
+          downloadLimit: limitChanged ? limitTarget : null,
+        })
       }
 
       return h(Modal, {
@@ -1808,15 +2237,75 @@ window.__ModuleLoader__.load({
               max: maxQuota,
               step: 1,
               value: draft,
-              autoFocus: true,
+              autoFocus: !isOwner,
+              disabled: isOwner,
               style: { ...S.input, width: '100%' },
-              onChange: (e) => { setDraft(e.target.value); setError('') },
+              onChange: (e) => { setDraft(e.target.value); setError(''); setNotice('') },
             }),
             h('span', { style: { fontSize: '11px', color: C.secondary } },
               t('quotaRangeHint', { max: maxQuota })),
             error ? h('span', { style: { fontSize: '11px', color: C.error } }, error) : null,
           ),
-          h('div', { style: { ...S.small, marginTop: 0 } }, t('hy2RestartWarn')),
+          isOwner
+            ? h('label', { style: S.modalField },
+              h('span', { style: { ...S.small, marginTop: 0 } }, t('editLimitLabel')),
+              h('select', {
+                style: { ...S.select, width: '100%' },
+                value: 'unlimited',
+                disabled: true,
+                onChange: () => {},
+              },
+                h('option', { value: 'unlimited' }, t('speedUnlimited')),
+              ),
+              h('span', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.5 } },
+                t('editLimitOwnerNote')),
+            )
+            : h('label', { style: S.modalField },
+              h('span', { style: { ...S.small, marginTop: 0 } }, t('editLimitLabel')),
+              h('select', {
+                style: { ...S.select, width: '100%' },
+                value: limitMode,
+                onChange: (e) => {
+                  setLimitMode(e.target.value)
+                  setLimitError('')
+                  setNotice('')
+                },
+              },
+                h('option', { value: 'default' },
+                  t('editLimitInheritOpt', { mbps: roleDefault })),
+                h('option', { value: 'unlimited' }, t('editLimitUnlimitedOpt')),
+                h('option', { value: 'custom' }, t('editLimitCustomOpt')),
+              ),
+              limitMode === 'custom'
+                ? h('input', {
+                  type: 'number',
+                  min: 1,
+                  max: 100,
+                  step: 1,
+                  value: customLimit,
+                  style: { ...S.input, width: '100%' },
+                  onChange: (e) => {
+                    setCustomLimit(e.target.value)
+                    setLimitError('')
+                    setNotice('')
+                  },
+                })
+                : null,
+              limitMode === 'custom'
+                ? h('span', { style: { fontSize: '11px', color: C.secondary } },
+                  t('editLimitCustomHint'))
+                : null,
+              h('span', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.5 } },
+                t('editLimitCurrent', { value: limitInfo.valueText, source: limitInfo.sourceText })),
+              limitError ? h('span', { style: { fontSize: '11px', color: C.error } }, limitError) : null,
+            ),
+          notice ? h('div', { style: { ...S.small, marginTop: 0 } }, notice) : null,
+          quotaPreviewChanged
+            ? h('div', { style: { ...S.small, marginTop: 0 } }, t('hy2RestartWarn'))
+            : null,
+          limitPreviewChanged
+            ? h('div', { style: { ...S.small, marginTop: 0 } }, t('speedNoteApply'))
+            : null,
           h('div', { style: S.modalActions },
             h('button', { type: 'button', style: btnStyle('', false), onClick: onClose }, t('cancel')),
             h('button', { type: 'submit', style: btnStyle('primary', false) }, t('actSave')),
@@ -2299,7 +2788,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SummaryCards({ t, data, quotaGb, onRequestOnline }) {
+    function SummaryCards({ t, data, speed, speedError, quotaGb, onRequestOnline }) {
       const services = data.services || {}
       const svcDefs = [
         { key: 'xray', label: t('svcXray') },
@@ -2333,6 +2822,52 @@ window.__ModuleLoader__.load({
       let barTone = C.accent
       if (gPct !== null && gPct >= 100) barTone = C.error
       else if (gPct !== null && gPct >= 80) barTone = C.warn
+
+      // Live rate comes from the dedicated /speed poll, falling back to
+      // summary.speed only before the first /speed response arrives.
+      const liveSpeed = speed || (data && data.speed) || null
+      const speedStale = Boolean(liveSpeed && liveSpeed.stale === true)
+      const speedUnavailable = Boolean(liveSpeed && liveSpeed.available === false)
+      const protocols = liveSpeed && liveSpeed.protocols && typeof liveSpeed.protocols === 'object'
+        ? liveSpeed.protocols : {}
+      const protocolSpeedText = (protoRaw) => {
+        if (speedUnavailable) return t('speedUnavailable')
+        if (!protoRaw || typeof protoRaw !== 'object') return '—'
+        if (protoRaw.available === false) return t('speedUnavailable')
+        return t('speedCell', {
+          down: formatBps(protoRaw.down_bps),
+          up: formatBps(protoRaw.up_bps),
+        })
+      }
+      const speedTotalText = speedUnavailable
+        ? t('speedUnavailable')
+        : (liveSpeed && liveSpeed.total && typeof liveSpeed.total === 'object'
+          ? t('speedCell', {
+            down: formatBps(liveSpeed.total.down_bps),
+            up: formatBps(liveSpeed.total.up_bps),
+          })
+          : '—')
+      const speedSampleSec = (() => {
+        if (!liveSpeed) return 2
+        const raw = liveSpeed.interval_seconds !== undefined && liveSpeed.interval_seconds !== null
+          ? liveSpeed.interval_seconds : liveSpeed.sample_seconds
+        const n = numericOrNull(raw)
+        return n !== null && n > 0 ? Number(n.toFixed(1)) : 2
+      })()
+      const speedUpdatedAt = (() => {
+        if (!liveSpeed) return '—'
+        if (typeof liveSpeed.ts === 'string' && liveSpeed.ts) return fmtLocalTime(liveSpeed.ts)
+        const epoch = numericOrNull(liveSpeed.ts_epoch)
+        return epoch !== null ? fmtLocalTime(epoch * 1000) : '—'
+      })()
+      const speedStatusLines = []
+      if (speedUnavailable) speedStatusLines.push(t('speedUnavailable'))
+      if (speedStale) speedStatusLines.push(t('speedStale'))
+      if (speedError) speedStatusLines.push(`${t('speedStalePrefix')} ${speedError}`)
+      let speedBadge = null
+      if (speedUnavailable) speedBadge = { text: t('speedUnavailable'), color: C.warn }
+      else if (speedStale) speedBadge = { text: t('speedStale'), color: C.warn }
+      else if (liveSpeed) speedBadge = { text: t('live'), color: C.success }
 
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 } },
         h('div', { style: S.row },
@@ -2370,6 +2905,57 @@ window.__ModuleLoader__.load({
             value: String(users.length),
             detail: t('usersOnline', { total: users.length, online, sessions: totalOnline }),
           }),
+          h(Card, {
+            label: t('cardSpeed'),
+            headerRight: speedBadge
+              ? h('span', { style: { ...S.badge(speedBadge.color), marginLeft: 'auto' } }, speedBadge.text)
+              : null,
+            detail: liveSpeed
+              ? t('speedMeta', { sec: speedSampleSec, time: speedUpdatedAt })
+              : t('speedLoading'),
+            lines: speedStatusLines,
+          },
+            liveSpeed
+              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px' } },
+                h('div', { style: S.serviceRow },
+                  h('span', { style: { fontWeight: 500, whiteSpace: 'nowrap' } }, t('protoVless')),
+                  h('span', {
+                    style: {
+                      marginLeft: 'auto', fontSize: '11px', color: C.secondary,
+                      whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums',
+                    },
+                  }, protocolSpeedText(protocols.vless)),
+                ),
+                h('div', { style: S.serviceRow },
+                  h('span', { style: { fontWeight: 500, whiteSpace: 'nowrap' } }, t('svcHysteria')),
+                  h('span', {
+                    style: {
+                      marginLeft: 'auto', fontSize: '11px', color: C.secondary,
+                      whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums',
+                    },
+                  }, protocolSpeedText(protocols.hysteria2)),
+                ),
+                h('div', { style: S.serviceRow },
+                  h('span', { style: { fontWeight: 500, whiteSpace: 'nowrap' } }, t('protoAnytls')),
+                  h('span', {
+                    style: {
+                      marginLeft: 'auto', fontSize: '11px', color: C.secondary, whiteSpace: 'nowrap',
+                    },
+                  }, t('speedNotCounted')),
+                ),
+                h('div', { style: { ...S.divider, margin: '3px 0' } }),
+                h('div', { style: S.serviceRow },
+                  h('span', { style: { fontWeight: 500, whiteSpace: 'nowrap' } }, t('speedTotal')),
+                  h('span', {
+                    style: {
+                      marginLeft: 'auto', fontSize: '11px', color: C.text,
+                      whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums',
+                    },
+                  }, speedTotalText),
+                ),
+              )
+              : null,
+          ),
         ),
         users.length > 0
           ? h('div', { style: S.onlineUserGrid },
@@ -2385,7 +2971,7 @@ window.__ModuleLoader__.load({
     }
 
     function UsersPanel({
-      t, summary, onRequestAdd, addDisabled, onRequestLinks, onRequestEdit,
+      t, summary, speed, speedError, onRequestAdd, addDisabled, onRequestLinks, onRequestEdit,
       onRequestToggle, onRequestReset, onRequestDelete, onRequestOnline,
       linkBusyName, busy,
     }) {
@@ -2396,6 +2982,10 @@ window.__ModuleLoader__.load({
       const offlineUserCount = users.length - onlineUserCount
       const visibleUsers = onlyOnline ? users.filter((u) => onlineCount(u) > 0) : users
       const actionStyle = (kind, disabled) => ({ ...btnStyle(kind, disabled), ...S.actionBtn })
+      const speedNotices = []
+      if (speed && speed.available === false) speedNotices.push(t('speedUnavailable'))
+      if (speed && speed.stale === true) speedNotices.push(t('speedStale'))
+      if (speedError) speedNotices.push(`${t('speedStalePrefix')} ${speedError}`)
 
       const th = (label, key) => h('th', { key, style: S.th }, label)
 
@@ -2450,16 +3040,25 @@ window.__ModuleLoader__.load({
           ? h('div', { style: S.empty }, t('usersEmpty'))
           : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 } },
             onlineSummary,
+            speedNotices.length > 0
+              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 } },
+                speedNotices.map((line, i) => h('div', {
+                  key: `speed-status-${i}`,
+                  style: S.warnNotice,
+                }, line)))
+              : null,
             visibleUsers.length === 0
               ? h('div', { style: S.empty }, t('onlineFilterEmpty'))
               : h('div', { style: { ...S.tableWrap, ...S.usersScroll } },
-                h('table', { style: { ...S.table, minWidth: '1240px' } },
+                h('table', { style: { ...S.table, minWidth: '1600px' } },
                   h('thead', null, h('tr', null,
                     th(t('colUser'), 'user'),
                     th(t('colOnline'), 'online'),
                     th(t('colProtocols'), 'protocols'),
+                    th(t('colLiveSpeed'), 'liveSpeed'),
                     th(t('colUsage'), 'usage'),
                     th(t('colQuota'), 'quota'),
+                    th(t('colLimit'), 'limit'),
                     th(t('colStatus'), 'status'),
                     th(t('colActions'), 'actions'),
                   )),
@@ -2490,6 +3089,8 @@ window.__ModuleLoader__.load({
                     }
                     const linkBusy = linkBusyName === user.name
                     const online = onlineCount(user)
+                    const limitInfo = downloadLimitInfo(user, summary, t)
+                    const liveSpeedInfo = userLiveSpeed(speed, user.name, t)
                     const rowBusy = busy || Boolean(linkBusyName)
                     const actions = []
                     actions.push(h('button', {
@@ -2564,6 +3165,22 @@ window.__ModuleLoader__.load({
                           proto.anytls ? h('span', { key: 'a', style: S.badge(C.accent) }, t('protoAnytls')) : null,
                           (!proto.vless && !proto.hysteria2 && !proto.anytls) ? '—' : null,
                         )),
+                      h('td', {
+                        style: { ...S.td, whiteSpace: 'nowrap' },
+                        title: liveSpeedInfo.title || undefined,
+                      },
+                        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
+                          h('span', {
+                            style: {
+                              fontVariantNumeric: 'tabular-nums',
+                              color: liveSpeedInfo.unavailable
+                                ? C.warn : (liveSpeedInfo.hasEntry ? C.text : C.secondary),
+                            },
+                          }, liveSpeedInfo.text),
+                          liveSpeedInfo.stale
+                            ? h('span', { style: { fontSize: '11px', color: C.warn } }, t('speedStale'))
+                            : null,
+                        )),
                       h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
                         h('div', { style: S.inlineCell },
                           h('span', { style: { fontWeight: 500 } }, formatBytes(usedBytes)),
@@ -2589,6 +3206,11 @@ window.__ModuleLoader__.load({
                           ),
                       ),
                       h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
+                        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } },
+                          h('span', { style: { fontWeight: 500 } }, limitInfo.valueText),
+                          h('span', { style: { fontSize: '11px', color: C.secondary } }, limitInfo.sourceText),
+                        )),
+                      h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
                         h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: statusColor } },
                           h(Dot, { color: statusColor }),
                           h('span', null, statusText),
@@ -2598,6 +3220,153 @@ window.__ModuleLoader__.load({
                   })),
                 ))
           )
+      )
+    }
+
+    function SpeedLimitPanel({ t, summary, requestConfirm, saveSpeedLimit }) {
+      const agentSettings = summary && summary.settings ? summary.settings : null
+      const speedLimit = summary && summary.speed_limit ? summary.speed_limit : null
+      const [draft, setDraft] = React.useState(() => makeSpeedDraft(agentSettings))
+      const [errors, setErrors] = React.useState({})
+      const [status, setStatus] = React.useState('')
+      const speedLimitDirtyRef = React.useRef(false)
+      const speedLimitSyncedRef = React.useRef(speedDraftSignature(agentSettings))
+      const service = speedLimit && typeof speedLimit.service === 'string' ? speedLimit.service : ''
+      const serviceActive = service === 'active'
+      const unavailable = !agentSettings
+
+      React.useEffect(() => {
+        if (!agentSettings) return
+        const sig = speedDraftSignature(agentSettings)
+        if (speedLimitDirtyRef.current) return
+        if (sig !== speedLimitSyncedRef.current) {
+          speedLimitSyncedRef.current = sig
+          setDraft(makeSpeedDraft(agentSettings))
+        }
+      }, [summary, agentSettings])
+
+      const setField = (key, value) => {
+        speedLimitDirtyRef.current = true
+        setDraft((d) => ({ ...d, [key]: value }))
+        setStatus('')
+        setErrors((prev) => (prev && prev[key] ? { ...prev, [key]: '' } : prev))
+      }
+
+      const onSaveClick = () => {
+        if (!agentSettings) return
+        const errs = {}
+        if (typeof draft.enabled !== 'boolean') errs.enabled = t('errSpeedEnabled')
+        const defaultParsed = parseLimitInput(draft.defaultMbps, 1, 100, t('errSpeedDefault'))
+        const generalParsed = parseLimitInput(draft.generalMbps, 1, 100, t('errSpeedGeneral'))
+        const hy2Parsed = parseLimitInput(draft.hy2Mbps, 0, 1000, t('errSpeedHy2'))
+        if (defaultParsed.error) errs.defaultMbps = defaultParsed.error
+        if (generalParsed.error) errs.generalMbps = generalParsed.error
+        if (hy2Parsed.error) errs.hy2Mbps = hy2Parsed.error
+        setErrors(errs)
+        if (Object.keys(errs).length > 0) return
+        const values = {
+          speed_limit_enabled: draft.enabled === true,
+          default_download_limit_mbps: defaultParsed.value,
+          general_download_limit_mbps: generalParsed.value,
+          hysteria2_download_limit_mbps: hy2Parsed.value,
+        }
+        const lines = speedChangeLines(agentSettings, values, t)
+        requestConfirm({
+          title: t('speedConfirmTitle'),
+          lines,
+          confirmLabel: t('save'),
+          run: async () => {
+            const res = await saveSpeedLimit(values)
+            const savedSettings = res && res.settings && typeof res.settings === 'object'
+              ? { ...agentSettings, ...res.settings }
+              : { ...agentSettings, ...values }
+            speedLimitDirtyRef.current = false
+            speedLimitSyncedRef.current = speedDraftSignature(savedSettings)
+            setDraft(makeSpeedDraft(savedSettings))
+            setStatus(t('saved'))
+          },
+        })
+      }
+
+      const field = (label, key, hint, min, max) => h('label', { style: S.speedField },
+        h('span', { style: { ...S.small, marginTop: 0 } }, label),
+        h('input', {
+          type: 'number',
+          min,
+          max,
+          step: 1,
+          value: draft[key],
+          disabled: unavailable,
+          style: { ...S.input, width: '100%' },
+          onChange: (e) => setField(key, e.target.value),
+        }),
+        h('span', { style: { fontSize: '11px', color: C.secondary, lineHeight: 1.4 } }, hint),
+        errors[key] ? h('span', { style: { fontSize: '11px', color: C.error } }, errors[key]) : null,
+      )
+
+      return h(CollapsiblePanel, {
+        id: 'speed',
+        title: t('speedSectionTitle'),
+        t,
+      },
+        unavailable
+          ? h('div', { style: { ...S.small, marginTop: 0 } }, t('speedNeedSummary'))
+          : h('div', { style: S.serviceRow },
+            h(Dot, { color: serviceActive ? C.success : C.warn }),
+            h('span', { style: { fontWeight: 500 } }, t('speedServiceLabel')),
+            h('span', {
+              style: {
+                marginLeft: 'auto', fontSize: '11px', whiteSpace: 'nowrap',
+                color: serviceActive ? C.success : C.warn,
+              },
+            }, serviceActive
+              ? t('svcActive')
+              : t('speedServiceInactive', { status: service || t('svcUnknown') })),
+          ),
+        h('div', { style: S.checkRow },
+          h('label', { style: S.checkLabel },
+            h('input', {
+              type: 'checkbox',
+              checked: draft.enabled === true,
+              disabled: unavailable,
+              onChange: (e) => setField('enabled', e.target.checked),
+            }),
+            h('span', null, t('speedEnabled')),
+          ),
+        ),
+        errors.enabled
+          ? h('span', { style: { fontSize: '11px', color: C.error } }, errors.enabled)
+          : null,
+        draft.enabled === false
+          ? h('div', { style: S.warnNotice }, t('speedDisabledNotice'))
+          : null,
+        h('div', { style: S.speedGrid },
+          field(t('speedDefaultLabel'), 'defaultMbps', t('speedDefaultHint'), 1, 100),
+          field(t('speedGeneralLabel'), 'generalMbps', t('speedGeneralHint'), 1, 100),
+          field(t('speedHy2Label'), 'hy2Mbps', t('speedHy2Hint'), 0, 1000),
+        ),
+        h('div', { style: S.notifyGroup },
+          h('span', { style: S.notifyGroupTitle }, t('speedNotesTitle')),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 } },
+            h('span', { style: { fontSize: '12px', color: C.secondary, lineHeight: 1.5 } }, t('speedNoteDownload')),
+            h('span', { style: { fontSize: '12px', color: C.secondary, lineHeight: 1.5 } }, t('speedNoteVless')),
+            h('span', { style: { fontSize: '12px', color: C.secondary, lineHeight: 1.5 } }, t('speedNoteHy2')),
+            h('span', { style: { fontSize: '12px', color: C.secondary, lineHeight: 1.5 } }, t('speedNoteAnytls')),
+            h('span', { style: { fontSize: '12px', color: C.secondary, lineHeight: 1.5 } }, t('speedNoteOff')),
+            h('span', { style: { fontSize: '12px', color: C.secondary, lineHeight: 1.5 } }, t('speedNoteApply')),
+          ),
+        ),
+        h('div', { style: S.btnRow },
+          h('button', {
+            type: 'button',
+            style: btnStyle('smPrimary', unavailable),
+            disabled: unavailable,
+            onClick: onSaveClick,
+          }, t('speedSave')),
+          status
+            ? h('span', { style: { ...S.small, marginTop: 0, color: C.success } }, status)
+            : null,
+        ),
       )
     }
 
@@ -2960,6 +3729,8 @@ window.__ModuleLoader__.load({
       const [summary, setSummary] = React.useState(() => cachedHostSummary)
       const [initialLoading, setInitialLoading] = React.useState(() => Boolean(cachedHostName && !cachedHostSummary))
       const [summaryError, setSummaryError] = React.useState('')
+      const [speed, setSpeed] = React.useState(null)
+      const [speedError, setSpeedError] = React.useState('')
       const [refreshing, setRefreshing] = React.useState(false)
       const [events, setEvents] = React.useState(() => cachedHostEvents || [])
       const [eventsError, setEventsError] = React.useState('')
@@ -2988,6 +3759,8 @@ window.__ModuleLoader__.load({
       const refreshingRef = React.useRef(false)
       const summaryBusyRef = React.useRef(false)
       const summaryInFlightRef = React.useRef(null)
+      const speedBusyRef = React.useRef(false)
+      const speedInFlightRef = React.useRef(null)
       const eventsBusyRef = React.useRef(false)
       const eventsInFlightRef = React.useRef(null)
       const linksBusyRef = React.useRef(false)
@@ -3070,6 +3843,38 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
+      const loadSpeed = React.useCallback(async (hostName, { wait = false } = {}) => {
+        if (!mountedRef.current || !hostName || hostName !== hostRef.current) return false
+        if (speedBusyRef.current) {
+          if (!wait) return false
+          try {
+            await speedInFlightRef.current
+          } catch (e) {
+            // ignore; the request below will report its own error
+          }
+          if (speedBusyRef.current || !mountedRef.current || hostName !== hostRef.current) return false
+        }
+        speedBusyRef.current = true
+        const job = apiFetch(hostPath('/speed', hostName))
+        speedInFlightRef.current = job
+        try {
+          const d = await job
+          if (mountedRef.current && hostName === hostRef.current) {
+            setSpeed(d)
+            setSpeedError('')
+          }
+          return true
+        } catch (e) {
+          if (mountedRef.current && hostName === hostRef.current) setSpeedError(errMsg(e))
+          return false
+        } finally {
+          if (speedInFlightRef.current === job) {
+            speedInFlightRef.current = null
+            speedBusyRef.current = false
+          }
+        }
+      }, [])
+
       const loadEvents = React.useCallback(async (hostName, { wait = false } = {}) => {
         if (!mountedRef.current || !hostName || hostName !== hostRef.current) return
         if (eventsBusyRef.current) {
@@ -3132,14 +3937,17 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      const refreshAfterMutation = React.useCallback(async (hostName, { settings: withSettings = false } = {}) => {
+      const refreshAfterMutation = React.useCallback(async (hostName, { settings: withSettings = false, speed: withSpeed = false } = {}) => {
         if (!hostName) return
         const jobs = [loadSummary(hostName, { wait: true }), loadEvents(hostName, { wait: true })]
         if (withSettings) {
           jobs.push(loadSettings(hostName), loadTargets())
         }
+        if (withSpeed) {
+          jobs.push(loadSpeed(hostName, { wait: true }))
+        }
         await Promise.all(jobs.map((p) => Promise.resolve(p).catch(() => undefined)))
-      }, [loadSummary, loadEvents, loadSettings, loadTargets])
+      }, [loadSummary, loadEvents, loadSettings, loadTargets, loadSpeed])
 
       React.useEffect(() => {
         mountedRef.current = true
@@ -3175,6 +3983,8 @@ window.__ModuleLoader__.load({
         setEventsLoading(Boolean(host && !cachedHostEvents))
         setSettings(cachedHostSettings || null)
         setSettingsError('')
+        setSpeed(null)
+        setSpeedError('')
         setActionError('')
         setEditUser(null)
         setAddOpen(false)
@@ -3223,6 +4033,16 @@ window.__ModuleLoader__.load({
         return () => { clearInterval(id) }
       }, [host, refreshSec, loadSummary])
 
+      // Live rate has its own 4-second poll and never accelerates summary.
+      React.useEffect(() => {
+        if (!hostsLoaded || !host) return undefined
+        loadSpeed(host, { wait: true })
+        const id = setInterval(() => {
+          if (mountedRef.current && hostRef.current) loadSpeed(hostRef.current)
+        }, SPEED_POLL_MS)
+        return () => { clearInterval(id) }
+      }, [host, hostsLoaded, loadSpeed])
+
       const onRefresh = async () => {
         if (refreshingRef.current) return
         refreshingRef.current = true
@@ -3246,6 +4066,7 @@ window.__ModuleLoader__.load({
               loadSummary(current, { fresh: true, wait: true }),
               loadEvents(current, { wait: true }),
               loadSettings(current),
+              loadSpeed(current, { wait: true }),
               loadTargets(),
             ])
           } else {
@@ -3344,26 +4165,69 @@ window.__ModuleLoader__.load({
         setOnlineDetailName(user.name || '')
       }
 
-      const requestQuota = (user, quotaGb, closeEditor) => {
+      const requestQuota = (user, change, closeEditor) => {
         const hostName = hostRef.current
-        if (!hostName) return
+        if (!hostName || !user) return
+        const quotaGb = change && change.quotaGb !== undefined && change.quotaGb !== null
+          ? change.quotaGb : null
+        const downloadLimit = change && change.downloadLimit !== undefined && change.downloadLimit !== null
+          ? change.downloadLimit : null
+        if (quotaGb === null && downloadLimit === null) return
+        const roleDefault = roleDefaultLimitMbps(user, summary)
+        const override = user.download_limit_override
+        const hasOverride = override !== null && override !== undefined && Number.isFinite(Number(override))
+        const oldLimitText = downloadLimitText(
+          hasOverride ? Number(override) : 'default', roleDefault, t)
+        const newLimitText = downloadLimit !== null
+          ? downloadLimitText(downloadLimit, roleDefault, t) : ''
+        const lines = []
+        if (quotaGb !== null) {
+          lines.push(t('confirmQuotaLine', {
+            name: user.name,
+            from: formatGb(user.quota_gb),
+            to: formatGb(quotaGb),
+          }))
+        }
+        if (downloadLimit !== null) {
+          lines.push(t('confirmLimitLine', {
+            name: user.name,
+            from: oldLimitText,
+            to: newLimitText,
+          }))
+        }
+        if (quotaGb !== null) lines.push(t('hy2RestartWarn'))
+        const title = quotaGb !== null && downloadLimit !== null
+          ? t('confirmEditTitle', { name: user.name })
+          : (quotaGb !== null
+            ? t('confirmQuotaTitle', { name: user.name })
+            : t('confirmLimitTitle', { name: user.name }))
         requestConfirm({
-          title: t('confirmQuotaTitle', { name: user.name }),
-          lines: [
-            t('confirmQuotaLine', {
-              name: user.name,
-              from: formatGb(user.quota_gb),
-              to: formatGb(quotaGb),
-            }),
-            t('hy2RestartWarn'),
-          ],
+          title,
+          lines,
           confirmLabel: t('confirmSave'),
           run: async () => {
-            await apiFetch(hostPath('/users/' + encodeURIComponent(user.name), hostName), {
-              method: 'PATCH',
-              body: { quota_gb: quotaGb },
-            })
-            await refreshAfterMutation(hostName)
+            let quotaApplied = false
+            try {
+              if (quotaGb !== null) {
+                await apiFetch(hostPath('/users/' + encodeURIComponent(user.name), hostName), {
+                  method: 'PATCH',
+                  body: { quota_gb: quotaGb },
+                })
+                quotaApplied = true
+              }
+              if (downloadLimit !== null) {
+                await apiFetch(hostPath('/users/' + encodeURIComponent(user.name), hostName), {
+                  method: 'PATCH',
+                  body: { download_limit_mbps: downloadLimit },
+                })
+              }
+            } catch (e) {
+              if (quotaApplied) {
+                await refreshAfterMutation(hostName, { speed: true })
+              }
+              throw e
+            }
+            await refreshAfterMutation(hostName, { speed: true })
             if (typeof closeEditor === 'function') closeEditor()
           },
         })
@@ -3513,6 +4377,7 @@ window.__ModuleLoader__.load({
             loadSummary(current, { fresh: true, wait: true }),
             loadEvents(current, { wait: true }),
             loadSettings(current),
+            loadSpeed(current, { wait: true }),
           ])
         }
       }
@@ -3538,6 +4403,8 @@ window.__ModuleLoader__.load({
               setEvents([])
               setOnlineDetailName('')
               setSettings(null)
+              setSpeed(null)
+              setSpeedError('')
               setInitialLoading(false)
               setEventsLoading(false)
             }
@@ -3552,6 +4419,13 @@ window.__ModuleLoader__.load({
         const hostName = hostRef.current
         const res = await apiFetch(hostPath('/settings', hostName), { method: 'POST', body: { notify } })
         await refreshAfterMutation(hostName, { settings: true })
+        return res
+      }
+
+      const saveSpeedLimit = async (agent) => {
+        const hostName = hostRef.current
+        const res = await apiFetch(hostPath('/settings', hostName), { method: 'POST', body: { agent } })
+        await refreshAfterMutation(hostName, { speed: true })
         return res
       }
 
@@ -3609,13 +4483,23 @@ window.__ModuleLoader__.load({
         ))
       }
 
+      // summary.speed is only the first-paint fallback; live polling uses /speed.
+      const liveSpeed = speed || (summary && summary.speed) || null
+
       const overviewSection = host
         ? (summary
           ? h(CollapsiblePanel, {
             id: 'overview',
             title: t('overviewTitle'),
             t,
-          }, h(SummaryCards, { t, data: summary, quotaGb: currentHost ? currentHost.trafficQuotaGB : 0, onRequestOnline: openOnlineDetail }))
+          }, h(SummaryCards, {
+            t,
+            data: summary,
+            speed: liveSpeed,
+            speedError,
+            quotaGb: currentHost ? currentHost.trafficQuotaGB : 0,
+            onRequestOnline: openOnlineDetail,
+          }))
           : h('div', { style: S.panel },
             h('div', { style: { ...S.small, marginTop: 0 } },
               initialLoading ? t('loading') : t('summaryUnavailable'))))
@@ -3623,9 +4507,11 @@ window.__ModuleLoader__.load({
 
       const usersSection = host && summary
         ? h(UsersPanel, {
-          key: host,
+          key: `users:${host}`,
           t,
           summary,
+          speed: liveSpeed,
+          speedError,
           onRequestAdd: () => { setActionError(''); setAddOpen(true) },
           addDisabled,
           onRequestLinks: openLinks,
@@ -3636,6 +4522,16 @@ window.__ModuleLoader__.load({
           onRequestOnline: openOnlineDetail,
           linkBusyName: linksBusyName,
           busy: userBusy,
+        })
+        : null
+
+      const speedLimitSection = host
+        ? h(SpeedLimitPanel, {
+          key: `speed:${host}`,
+          t,
+          summary,
+          requestConfirm,
+          saveSpeedLimit,
         })
         : null
 
@@ -3722,6 +4618,7 @@ window.__ModuleLoader__.load({
           : null,
         overviewSection,
         usersSection,
+        speedLimitSection,
         notifySection,
         eventsSection,
         addOpen
@@ -3736,9 +4633,10 @@ window.__ModuleLoader__.load({
           ? h(UserEditForm, {
             t,
             user: editUser,
+            summary,
             maxQuota: editUser.role === 'general' ? GENERAL_MAX_QUOTA_GB : maxQuota,
             onClose: () => setEditUser(null),
-            onSave: (quota) => requestQuota(editUser, quota, () => setEditUser(null)),
+            onSave: (change) => requestQuota(editUser, change, () => setEditUser(null)),
           })
           : null,
         linkDialog
@@ -3752,6 +4650,8 @@ window.__ModuleLoader__.load({
           ? h(OnlineDetailModal, {
             t,
             user: onlineDetailUser,
+            speed: liveSpeed,
+            speedError,
             onClose: () => setOnlineDetailName(''),
           })
           : null,

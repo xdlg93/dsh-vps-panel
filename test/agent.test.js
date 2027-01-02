@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   AgentError,
+  AGENT_COMMANDS,
   buildRemoteCommand,
   extractJson,
   parseAgentEnvelope,
@@ -12,6 +13,10 @@ import {
   GENERAL_MAX_QUOTA_GB,
   normalizeLimit,
   normalizeSummary,
+  normalizeAgentSettings,
+  normalizeSpeed,
+  buildSpeedSettingsArgs,
+  normalizeUserSpeedLimit,
   normalizeEvents,
   normalizeLinks,
   shellQuote,
@@ -135,6 +140,230 @@ test('quota validation guards the remote boundary', () => {
   assert.equal(normalizeLimit('0'), 1)
 })
 
+test('agent command allowlist includes speed and set-speed-limit', () => {
+  assert.ok(AGENT_COMMANDS.has('speed'))
+  assert.ok(AGENT_COMMANDS.has('set-speed-limit'))
+  assert.equal(
+    buildRemoteCommand('/usr/local/bin/vpn-agent', 'speed'),
+    `'/usr/local/bin/vpn-agent' 'speed'`,
+  )
+  assert.equal(
+    buildRemoteCommand('/usr/local/bin/vpn-agent', 'set-speed-limit', ['alice', '10']),
+    `'/usr/local/bin/vpn-agent' 'set-speed-limit' 'alice' '10'`,
+  )
+})
+
+test('normalizeSpeed preserves availability flags, AnyTLS null, and sanitizes bps', () => {
+  const speed = normalizeSpeed({
+    ok: true,
+    available: true,
+    stale: true,
+    ts: '2027-01-02T14:20:00+00:00',
+    ts_epoch: 1798870800,
+    interval_seconds: 2.02,
+    sample_seconds: 2,
+    users: {
+      owner: {
+        down_bps: 0, up_bps: 0, vless_down_bps: 0, vless_up_bps: 0,
+        hysteria2_down_bps: 0, hysteria2_up_bps: 0, secret: 'drop-me',
+      },
+      general: {
+        down_bps: 300000, up_bps: 10000, vless_down_bps: 0, vless_up_bps: 0,
+        hysteria2_down_bps: 300000, hysteria2_up_bps: 10000,
+      },
+      weird: {
+        down_bps: -5, up_bps: NaN, vless_down_bps: 'oops',
+        vless_up_bps: Infinity, hysteria2_down_bps: null, hysteria2_up_bps: 12,
+      },
+      broken: 'not-an-object',
+      empty: [],
+    },
+    protocols: {
+      vless: { down_bps: 0, up_bps: 0, available: true, secret: 'drop-me' },
+      hysteria2: { down_bps: 300000, up_bps: 10000, available: true },
+      anytls: { down_bps: null, up_bps: null, available: false },
+    },
+    total: { down_bps: 300000, up_bps: 10000 },
+  })
+  assert.equal(speed.ok, true)
+  assert.equal(speed.available, true)
+  assert.equal(speed.stale, true)
+  assert.equal(speed.ts, '2027-01-02T14:20:00+00:00')
+  assert.equal(speed.ts_epoch, 1798870800)
+  assert.equal(speed.interval_seconds, 2.02)
+  assert.equal(speed.sample_seconds, 2)
+  assert.deepEqual(Object.keys(speed.users), ['owner', 'general', 'weird'])
+  assert.deepEqual(speed.users.owner, {
+    down_bps: 0, up_bps: 0, vless_down_bps: 0, vless_up_bps: 0,
+    hysteria2_down_bps: 0, hysteria2_up_bps: 0,
+  })
+  assert.deepEqual(speed.users.weird, {
+    down_bps: 0, up_bps: 0, vless_down_bps: 0, vless_up_bps: 0,
+    hysteria2_down_bps: 0, hysteria2_up_bps: 12,
+  })
+  assert.deepEqual(speed.protocols, {
+    vless: { down_bps: 0, up_bps: 0, available: true },
+    hysteria2: { down_bps: 300000, up_bps: 10000, available: true },
+    anytls: { down_bps: null, up_bps: null, available: false },
+  })
+  assert.deepEqual(speed.total, { down_bps: 300000, up_bps: 10000 })
+
+  const unavailable = normalizeSpeed({ available: false, stale: true, protocols: { anytls: { down_bps: null, up_bps: null, available: false } } })
+  assert.equal(unavailable.available, false)
+  assert.equal(unavailable.stale, true)
+  assert.deepEqual(unavailable.protocols.vless, { down_bps: 0, up_bps: 0, available: false })
+  assert.deepEqual(unavailable.protocols.hysteria2, { down_bps: 0, up_bps: 0, available: false })
+  assert.equal(unavailable.protocols.anytls.down_bps, null)
+})
+
+test('normalizeSpeed returns a safe unavailable shape for missing or malformed input', () => {
+  for (const raw of [undefined, null, 'nope', 42, [], {}, { users: 'bad', protocols: 'bad', total: 4 }]) {
+    const speed = normalizeSpeed(raw)
+    assert.equal(speed.ok, true)
+    assert.equal(speed.available, false)
+    assert.equal(speed.stale, false)
+    assert.equal(speed.ts, '')
+    assert.equal(speed.ts_epoch, null)
+    assert.equal(speed.interval_seconds, 0)
+    assert.equal(speed.sample_seconds, 0)
+    assert.deepEqual(speed.users, {})
+    assert.deepEqual(speed.protocols, {
+      vless: { down_bps: 0, up_bps: 0, available: false },
+      hysteria2: { down_bps: 0, up_bps: 0, available: false },
+      anytls: { down_bps: null, up_bps: null, available: false },
+    })
+    assert.deepEqual(speed.total, { down_bps: 0, up_bps: 0 })
+  }
+})
+
+test('normalizeAgentSettings projects speed settings with agent defaults', () => {
+  const defaults = normalizeAgentSettings(undefined)
+  assert.deepEqual(defaults, {
+    default_quota_gb: 0,
+    max_quota_gb: 0,
+    global_budget_gb: 0,
+    global_enforce: false,
+    speed_limit_enabled: true,
+    default_download_limit_mbps: 20,
+    general_download_limit_mbps: 50,
+    hysteria2_download_limit_mbps: 100,
+  })
+  assert.deepEqual(normalizeAgentSettings({
+    default_quota_gb: 20,
+    max_quota_gb: 100,
+    global_budget_gb: 1800,
+    global_enforce: true,
+    speed_limit_enabled: false,
+    default_download_limit_mbps: 25,
+    general_download_limit_mbps: 75,
+    hysteria2_download_limit_mbps: 0,
+  }), {
+    default_quota_gb: 20,
+    max_quota_gb: 100,
+    global_budget_gb: 1800,
+    global_enforce: true,
+    speed_limit_enabled: false,
+    default_download_limit_mbps: 25,
+    general_download_limit_mbps: 75,
+    hysteria2_download_limit_mbps: 0,
+  })
+  for (const bad of [
+    { default_download_limit_mbps: 0 },
+    { default_download_limit_mbps: 101 },
+    { default_download_limit_mbps: 20.5 },
+    { default_download_limit_mbps: '20' },
+    { general_download_limit_mbps: -1 },
+    { general_download_limit_mbps: 101 },
+    { general_download_limit_mbps: true },
+    { hysteria2_download_limit_mbps: 1001 },
+    { hysteria2_download_limit_mbps: '100' },
+  ]) {
+    const settings = normalizeAgentSettings(bad)
+    assert.equal(settings.default_download_limit_mbps, 20, JSON.stringify(bad))
+    assert.equal(settings.general_download_limit_mbps, 50, JSON.stringify(bad))
+    assert.equal(settings.hysteria2_download_limit_mbps, 100, JSON.stringify(bad))
+  }
+  assert.equal(normalizeAgentSettings({ speed_limit_enabled: 'false' }).speed_limit_enabled, true)
+  assert.equal(normalizeAgentSettings({ hysteria2_download_limit_mbps: 0 }).hysteria2_download_limit_mbps, 0)
+  assert.equal(normalizeAgentSettings(null).speed_limit_enabled, true)
+})
+
+test('buildSpeedSettingsArgs emits fixed-order flags and rejects loose or unknown input', () => {
+  assert.deepEqual(buildSpeedSettingsArgs({
+    hysteria2_download_limit_mbps: 100,
+    default_download_limit_mbps: 20,
+    speed_limit_enabled: true,
+    general_download_limit_mbps: 50,
+  }), [
+    '--speed-limit-enabled', 'true',
+    '--default-download-limit-mbps', '20',
+    '--general-download-limit-mbps', '50',
+    '--hysteria2-download-limit-mbps', '100',
+  ])
+  assert.deepEqual(buildSpeedSettingsArgs({ speed_limit_enabled: false }), ['--speed-limit-enabled', 'false'])
+  assert.deepEqual(
+    buildSpeedSettingsArgs({ hysteria2_download_limit_mbps: 0, general_download_limit_mbps: 1 }),
+    ['--general-download-limit-mbps', '1', '--hysteria2-download-limit-mbps', '0'],
+  )
+  assert.deepEqual(
+    buildSpeedSettingsArgs({ default_download_limit_mbps: 100, hysteria2_download_limit_mbps: 1000 }),
+    ['--default-download-limit-mbps', '100', '--hysteria2-download-limit-mbps', '1000'],
+  )
+  for (const bad of [
+    undefined, null, [], 'x', {},
+    { unknown: 1 },
+    { default_quota_gb: 20 },
+    { global_budget_gb: 100 },
+    { speed_limit_enabled: 'true' },
+    { speed_limit_enabled: 1 },
+    { speed_limit_enabled: null },
+    { default_download_limit_mbps: '20' },
+    { default_download_limit_mbps: 20.5 },
+    { default_download_limit_mbps: true },
+    { default_download_limit_mbps: 0 },
+    { default_download_limit_mbps: 101 },
+    { general_download_limit_mbps: 0 },
+    { general_download_limit_mbps: 101 },
+    { hysteria2_download_limit_mbps: -1 },
+    { hysteria2_download_limit_mbps: 1001 },
+    { hysteria2_download_limit_mbps: '100' },
+    { hysteria2_download_limit_mbps: 0.5 },
+  ]) {
+    assert.throws(
+      () => buildSpeedSettingsArgs(bad),
+      (e) => e instanceof AgentError && e.code === 'invalid-input',
+      JSON.stringify(bad),
+    )
+  }
+})
+
+test('normalizeUserSpeedLimit validates 0-100 integers, default, and owner restriction', () => {
+  assert.equal(normalizeUserSpeedLimit(0), 0)
+  assert.equal(normalizeUserSpeedLimit(1), 1)
+  assert.equal(normalizeUserSpeedLimit(100), 100)
+  assert.equal(normalizeUserSpeedLimit('default'), 'default')
+  assert.equal(normalizeUserSpeedLimit(0, { owner: true }), 0)
+  assert.equal(normalizeUserSpeedLimit('default', { owner: true }), 'default')
+  for (const bad of [
+    -1, 101, 10.5, '10', '0', 'DEFAULT', ' default ', 'default\n',
+    true, false, null, undefined, NaN, Infinity, [], {},
+  ]) {
+    assert.throws(
+      () => normalizeUserSpeedLimit(bad),
+      (e) => e instanceof AgentError && e.code === 'invalid-input' && /0–100/.test(e.message),
+      String(bad),
+    )
+  }
+  for (const bad of [1, 10, 100, '10', '1.5', true, null, undefined, 10.5]) {
+    assert.throws(
+      () => normalizeUserSpeedLimit(bad, { owner: true }),
+      (e) => e instanceof AgentError && e.code === 'invalid-input'
+        && /owner/.test(e.message) && /0/.test(e.message) && /0–100/.test(e.message),
+      String(bad),
+    )
+  }
+})
+
 test('summary projection derives percentages and drops unknown data', () => {
   const s = normalizeSummary(sampleSummary)
   assert.equal(s.system.mem_used_pct, 60)
@@ -236,6 +465,114 @@ test('summary projection supplies a valid current UTC period when the agent omit
     const expected = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
     assert.equal(s.period, expected)
   }
+})
+
+test('summary projection carries speed settings, per-user limits, speed_limit and speed', () => {
+  const summary = normalizeSummary({
+    ok: true,
+    period: '2026-12',
+    settings: {
+      default_quota_gb: 20,
+      max_quota_gb: 100,
+      global_budget_gb: 1800,
+      global_enforce: false,
+      speed_limit_enabled: false,
+      default_download_limit_mbps: 30,
+      general_download_limit_mbps: 60,
+      hysteria2_download_limit_mbps: 90,
+    },
+    users: [
+      { name: 'owner', role: 'owner', download_limit_mbps: 0, download_limit_override: null },
+      { name: 'general', role: 'general', download_limit_mbps: 60, download_limit_override: 0 },
+      { name: 'alice', role: 'user', download_limit_mbps: 30, download_limit_override: 45 },
+      { name: 'bob', role: 'user' },
+    ],
+    speed_limit: {
+      enabled: false,
+      owner_download_limit_mbps: 0,
+      default_download_limit_mbps: 30,
+      general_download_limit_mbps: 60,
+      hysteria2_download_limit_mbps: 90,
+      service: 'active',
+    },
+    speed: {
+      ok: true,
+      available: true,
+      stale: false,
+      ts: '2027-01-02T14:20:00+00:00',
+      ts_epoch: 10,
+      interval_seconds: 2,
+      sample_seconds: 2,
+      users: {},
+      protocols: {
+        vless: { down_bps: 0, up_bps: 0, available: true },
+        hysteria2: { down_bps: 5, up_bps: 4, available: true },
+        anytls: { down_bps: null, up_bps: null, available: false },
+      },
+      total: { down_bps: 5, up_bps: 4 },
+    },
+  })
+  assert.deepEqual(summary.settings, {
+    default_quota_gb: 20,
+    max_quota_gb: 100,
+    global_budget_gb: 1800,
+    global_enforce: false,
+    speed_limit_enabled: false,
+    default_download_limit_mbps: 30,
+    general_download_limit_mbps: 60,
+    hysteria2_download_limit_mbps: 90,
+  })
+  assert.equal(summary.users[0].download_limit_override, null)
+  assert.equal(summary.users[0].download_limit_mbps, 0)
+  assert.equal(summary.users[1].download_limit_override, 0)
+  assert.equal(summary.users[1].download_limit_mbps, 60)
+  assert.equal(summary.users[2].download_limit_override, 45)
+  assert.equal(summary.users[2].download_limit_mbps, 30)
+  assert.equal(summary.users[3].download_limit_mbps, 0)
+  assert.equal(summary.users[3].download_limit_override, null)
+  assert.deepEqual(summary.speed_limit, {
+    enabled: false,
+    owner_download_limit_mbps: 0,
+    default_download_limit_mbps: 30,
+    general_download_limit_mbps: 60,
+    hysteria2_download_limit_mbps: 90,
+    service: 'active',
+  })
+  assert.equal(summary.speed.available, true)
+  assert.equal(summary.speed.protocols.hysteria2.available, true)
+  assert.deepEqual(summary.speed.protocols.anytls, { down_bps: null, up_bps: null, available: false })
+  assert.deepEqual(summary.speed.total, { down_bps: 5, up_bps: 4 })
+
+  const derived = normalizeSummary({
+    ok: true,
+    period: '2026-12',
+    settings: {
+      speed_limit_enabled: false,
+      default_download_limit_mbps: 25,
+      general_download_limit_mbps: 55,
+      hysteria2_download_limit_mbps: 0,
+    },
+    users: [],
+  })
+  assert.deepEqual(derived.speed_limit, {
+    enabled: false,
+    owner_download_limit_mbps: 0,
+    default_download_limit_mbps: 25,
+    general_download_limit_mbps: 55,
+    hysteria2_download_limit_mbps: 0,
+    service: '',
+  })
+  assert.equal(derived.speed.available, false)
+  assert.deepEqual(derived.speed.protocols.anytls, { down_bps: null, up_bps: null, available: false })
+  assert.equal(derived.speed.protocols.vless.available, false)
+
+  const defaults = normalizeSummary({ ok: true, users: [] })
+  assert.equal(defaults.settings.speed_limit_enabled, true)
+  assert.equal(defaults.settings.default_download_limit_mbps, 20)
+  assert.equal(defaults.settings.general_download_limit_mbps, 50)
+  assert.equal(defaults.settings.hysteria2_download_limit_mbps, 100)
+  assert.equal(defaults.speed_limit.enabled, true)
+  assert.equal(defaults.users.length, 0)
 })
 
 test('events and links projection keeps only known fields', () => {
@@ -403,6 +740,27 @@ test('write commands use at least 30 seconds and summary cache dedupes calls', a
   await c2.getSummary()
   await c2.getSummary({ fresh: true })
   assert.equal(execFast.calls.length, 2)
+})
+
+test('speed uses the read timeout and is never cached or served from summary', async () => {
+  const exec = fakeExec([
+    { stdout: JSON.stringify({ ok: true, available: true, users: {}, protocols: {}, total: { down_bps: 0, up_bps: 0 } }), stderr: '' },
+    { stdout: JSON.stringify({ ok: true, available: true, users: {}, protocols: {}, total: { down_bps: 1, up_bps: 0 } }), stderr: '' },
+    { stdout: JSON.stringify({ ok: true, period: '2026-12', users: [] }), stderr: '' },
+  ])
+  const client = new AgentClient({ host: 'h', keyPath: '', execImpl: exec, summaryTtlMs: 60000 })
+  await client.run('speed')
+  await client.run('speed')
+  assert.equal(exec.calls.length, 2, 'every speed call reaches the agent')
+  assert.ok(exec.calls[0].options.timeout < 30000, 'speed uses the read timeout')
+  assert.equal(exec.calls[1].options.timeout, exec.calls[0].options.timeout)
+  assert.equal(exec.calls[0].args.at(-1), `'/usr/local/bin/vpn-agent' 'speed'`)
+
+  await client.getSummary()
+  await client.getSummary()
+  assert.equal(exec.calls.length, 3, 'summary caching is unchanged')
+  assert.equal(exec.calls[2].args.at(-1), `'/usr/local/bin/vpn-agent' 'summary'`)
+  assert.equal(client.peekSummary().summary.period, '2026-12')
 })
 
 test('AgentClient serialize orders writes and continues after a failure', async () => {

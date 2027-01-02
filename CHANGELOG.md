@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.1.5
+
+### Added
+
+- Added VLESS/Hysteria2 speed-limit settings backed by `vpn-agent`:
+  a settings card for the global limit switch, default user download limit
+  (1–100 Mbps, default 20), general default limit (1–100 Mbps, default 50) and
+  Hysteria2 protocol cap (0–1000 Mbps, default 100; 0 = unlimited).
+- Added per-user VLESS download limit overrides (0–100 Mbps or restore the
+  role default), editable from the user dialog; owner remains unlimited and
+  read-only.
+- Added a `GET /speed` endpoint and independent 4-second live-rate polling
+  without changing the summary refresh interval. The summary now preserves
+  speed settings, `speed_limit`, `speed`, and per-user
+  `download_limit_mbps` / `download_limit_override`.
+- Added a live-rate card to the realtime overview showing VLESS/Hysteria2
+  download/upload rates, with AnyTLS shown as not counted.
+- Added a live-rate column to the users table, placed before monthly usage,
+  and a live-rate column to the VLESS/Hysteria2 tables in the online detail
+  dialog. Online-detail rates use the per-user protocol aggregate because
+  `vpn-agent` does not split rates by IP or instance; stale, unavailable and
+  refresh-error states are shown.
+- Added `speed` and `set-speed-limit` commands to the agent allowlist and a
+  `限速` event kind for `speed_limit` events.
+
+### Changed
+
+- Renamed the Chinese live-rate wording from 实时速度 to 实时速率 (English:
+  Live rate) across the panel and documentation.
+- User table column order is now: user, online count, protocols, live rate,
+  monthly usage, quota, speed limit, status, actions.
+- `POST /settings` accepts speed-limit keys through its `agent` branch while
+  quota and global settings remain host-managed.
+
+### Fixed
+
+- Prevented duplicate rendering of the users panel during live-rate refreshes
+  by using distinct sibling keys for the users and speed-limit panels.
+
 ## 0.1.4
 
 ### Added
